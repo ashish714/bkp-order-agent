@@ -223,6 +223,14 @@ def simple_fields(prompt: str) -> dict:
         if m:
             plan["brand_color"] = COLOR_NAMES[m.group(1)]
 
+    if re.search(r"\b4k\b|2160p?\b|ultra ?hd|\buhd\b", p):
+        plan["resolution"] = "4k"
+    elif re.search(r"\b1080p?\b|full ?hd", p):
+        plan["resolution"] = "1080"
+    if re.search(r"high(?:est)?[- ]quality|best quality|max(?:imum)? quality|\bhq\b|no quality loss|sharper video", p):
+        plan["quality"] = "high"
+    elif re.search(r"(?:standard|normal|fast) quality|quick render", p):
+        plan["quality"] = "standard"
     if re.search(r"no end ?card|no outro", p):
         plan["end_card"] = False
 
@@ -387,6 +395,10 @@ PLAN_SCHEMA = {
         "brand_color": {"type": "string", "description": "Hex like #1B2A49."},
         "text_color": {"type": "string", "description": "Hex with good contrast on brand_color."},
         "end_card": {"type": "boolean"},
+        "quality": {"type": "string", "enum": ["standard", "high"], "description":
+                    "high = sharper output with less quality loss (slower render, bigger file). Only when asked."},
+        "resolution": {"type": "string", "enum": ["1080", "4k"], "description":
+                       "4k = 2160x3840 for a reel (always high quality; much slower, big file). Only when asked."},
         "drop_blurry": {"type": "boolean"},
     },
     "required": ["format", "duration", "look", "transition", "pace", "title", "cta", "brand_color", "text_color"],

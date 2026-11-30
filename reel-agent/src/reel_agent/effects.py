@@ -53,13 +53,15 @@ def final_effects(plan: EditPlan, montage_end: float, beats=None) -> list[str]:
     fx = []
     e = set(plan.effects)
     if "shake" in e:
+        a = round(W / 1080 * 14)
         fx.append(f"scale={int(W * 1.06) // 2 * 2}:{int(H * 1.06) // 2 * 2},"
-                  f"crop={W}:{H}:x='(iw-{W})/2+{on}*14*sin(t*21)':y='(ih-{H})/2+{on}*14*cos(t*17)'")
+                  f"crop={W}:{H}:x='(iw-{W})/2+{on}*{a}*sin(t*21)':y='(ih-{H})/2+{on}*{a}*cos(t*17)'")
     if "flash_on_beat" in e and beats:
         ph = f"mod(t-{beats.first:.3f},{beats.period:.4f})"
         fx.append(f"eq=brightness='0.22*exp(-{ph}*16)*{on}':eval=frame")
     if "retro" in e:
-        fx.append(f"rgbashift=rh=5:bh=-5:enable='{on}',noise=alls=16:allf=t:enable='{on}',"
+        o = round(W / 1080 * 5)
+        fx.append(f"rgbashift=rh={o}:bh=-{o}:enable='{on}',noise=alls=16:allf=t:enable='{on}',"
                   f"eq=saturation=0.85:enable='{on}'")
     if "grain" in e:
         fx.append(f"noise=alls=10:allf=t+u:enable='{on}'")
@@ -147,7 +149,7 @@ def move_filter(move: dict, size: tuple[int, int]) -> str:
     if kind == "blur":
         return f"gblur=sigma={14 * s:.1f}"
     if kind == "glitch":
-        o = int(14 * s)
+        o = int(14 * s * W / 1080)
         return (f"rgbashift=rh={o}:bh=-{o}:gv={max(o // 3, 1)},noise=alls={int(22 * s)}:allf=t,"
                 f"crop={W}:{H}:x='{o}*gt(sin(t*71),0.6)':y=0,scale={W}:{H}")
     if kind == "bw":

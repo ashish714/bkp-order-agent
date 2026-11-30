@@ -79,6 +79,8 @@ STYLE_ALIASES = {"gta": "sunset_city", "gta_6": "sunset_city", "gta6": "sunset_c
                  "cartoon": "comic", "comic_book": "comic", "spooky": "horror", "scary": "horror",
                  "halloween": "horror", "galaxy": "space", "cosmic": "space", "pastel": "dreamy"}
 BACKGROUNDS = ("auto", "keep", "replace", "frame")
+QUALITIES = ("standard", "high")
+RESOLUTIONS = ("1080", "4k")
 
 PACES = ("slow", "medium", "fast")
 TEXT_STYLES = ("shadow", "outline", "box", "neon")
@@ -162,6 +164,10 @@ class EditPlan:
     end_card: bool = True
     drop_blurry: bool = True
 
+    # Output quality: "high" encodes in-between clips near-lossless and the final file sharper.
+    quality: str = "standard"
+    resolution: str = "1080"        # "4k" doubles the size (2160x3840 for a reel); always high quality
+
     def __post_init__(self) -> None:
         self.format = self.format if self.format in FORMATS else "reel"
         self.look = self.look if self.look in LOOKS else "natural"
@@ -174,6 +180,11 @@ class EditPlan:
             setattr(self, k, float(min(max(_num(getattr(self, k), 0), -1.0), 1.0)))
         self.music_volume = float(min(max(_num(self.music_volume, 0.8), 0.0), 1.0))
         self.fit = self.fit if self.fit in ("crop", "blur") else "crop"
+        self.quality = self.quality if self.quality in QUALITIES else "standard"
+        r = str(self.resolution or "").lower().replace(" ", "")
+        self.resolution = "4k" if r in ("4k", "2160", "2160p", "uhd") else "1080"
+        if self.resolution == "4k":
+            self.quality = "high"
         self.style = norm_style(self.style)
         self.background = self.background if self.background in BACKGROUNDS else "auto"
         moves = []
@@ -246,7 +257,8 @@ class EditPlan:
 
     @property
     def size(self) -> tuple[int, int]:
-        return FORMATS[self.format]
+        W, H = FORMATS[self.format]
+        return (W * 2, H * 2) if self.resolution == "4k" else (W, H)
 
     @property
     def shot_length(self) -> float:

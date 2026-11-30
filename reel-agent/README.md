@@ -58,6 +58,13 @@ The main CapCut editing tools, driven by a sentence instead of a timeline.
   `onnxruntime` (`pip install -e ".[bg]"`). Without it, shots go on the card. The scenes are original drawings,
   not game art.
 
+**Quality**
+- Say **"high quality"** for less quality loss: in-between clips are kept near-lossless, so the footage is only
+  really compressed once, at the end, with a slower, sharper setting. Renders take longer and files are bigger.
+- Say **"4k"** for 2160×3840 output (3840×2160 for 16:9). Always high quality. Much slower (several times
+  a 1080p render) and the files are large; best with 4K source footage.
+- Instagram, WhatsApp and TikTok compress videos again when you upload them.
+
 **Text**
 - Opening title, captions, and text at exact times ("Sale ends Sunday" at 10 s).
 - **Styles:** shadow, outline, box, neon. **Animations:** fade, slide in, word-by-word, typewriter. Top, center or bottom.

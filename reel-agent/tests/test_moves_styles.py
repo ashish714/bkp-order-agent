@@ -146,3 +146,24 @@ def test_chat_simple_mode_adds_and_removes_moves(media_dir, tmp_path, monkeypatc
     assert [m["move"] for m in chat.plan.moves] == ["tilt_right"]
     chat.send("gta 6 style")
     assert chat.plan.style == "sunset_city" and chat.plan.moves and chat.plan.look == "sunset"
+
+
+# ---------------------------------------------------------------- quality / 4K
+def test_quality_and_4k_options():
+    assert simple_fields("30 sec reel in 4k")["resolution"] == "4k"
+    assert simple_fields("high quality please")["quality"] == "high"
+    p = EditPlan(resolution="4K")
+    assert p.size == (2160, 3840) and p.quality == "high"
+    assert EditPlan(format="youtube", resolution="uhd").size == (3840, 2160)
+    assert EditPlan().size == (1080, 1920) and EditPlan().quality == "standard"
+
+
+def test_render_4k(media_dir, tmp_path):
+    plan = EditPlan(duration=5, resolution="4k", end_card=False, drop_blurry=False, title="Hello",
+                    moves=[{"move": "tilt_left", "at": 1.0}])
+    assets = [a for a in find_media(media_dir) if a.name in ("01_front.jpg", "02_unbox.mp4")]
+    out = render(prepare_timeline(assets, plan), plan, tmp_path / "uhd.mp4")
+    info = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries",
+                           "stream=width,height,profile", "-of", "csv=p=0", str(out)],
+                          capture_output=True, text=True).stdout.strip()
+    assert info.startswith("2160,3840") or info.endswith("2160,3840"), info

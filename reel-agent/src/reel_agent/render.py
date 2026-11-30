@@ -23,7 +23,7 @@ from pathlib import Path
 
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
-from . import overlays, procs
+from . import encode, overlays, procs
 from .beats import Beats, detect_beats, fit_lengths_to_beats
 from .effects import final_effects, glow_graph, look_and_adjust, moves_graph, pulse_graph
 from .media import WORKERS, Shot
@@ -234,7 +234,9 @@ def _photo_segment(shot: Shot, idx: int, plan: EditPlan, out: Path, tmp: Path) -
         im = ImageOps.exif_transpose(im).convert("RGB")
         if shot.asset.name in plan.mirror_files:
             im = ImageOps.mirror(im)
-        canvas = _blur_fill(im, (W * 2, H * 2)) if plan.fit == "blur" else _cover(im, (W * 2, H * 2))
+        k = 2 if W * H <= 1920 * 1080 else 1.5
+        cs = (int(W * k) // 2 * 2, int(H * k) // 2 * 2)
+        canvas = _blur_fill(im, cs) if plan.fit == "blur" else _cover(im, cs)
         canvas.save(big)
     motions = [
         f"z='1+0.12*on/{n}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
@@ -244,7 +246,7 @@ def _photo_segment(shot: Shot, idx: int, plan: EditPlan, out: Path, tmp: Path) -
     ]
     vf = f"zoompan={motions[idx % len(motions)]}:d={n}:s={W}x{H}:fps={FPS},{look_and_adjust(plan)},setsar=1,format=yuv420p"
     _run(["ffmpeg", "-v", "error", "-y", "-i", str(big), "-vf", vf, "-frames:v", str(n),
-          "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", str(out)])
+          *encode.segment_args(), str(out)])
 
 
 def _atempo(speed: float) -> str:
@@ -302,17 +304,17 @@ def _video_segment(shot: Shot, plan: EditPlan, out: Path, own_audio: bool = True
     if keep:
         af = ("areverse," if shot.asset.name in plan.reverse_files else "") + \
              f"{_atempo(speed)},apad,atrim=0:{shot.length:.3f},aresample=44100"
-        cmd += ["-map", "0:a:0", "-af", af, "-c:a", "aac", "-b:a", "160k"]
+        cmd += ["-map", "0:a:0", "-af", af, "-c:a", "aac", "-b:a", encode.audio_bitrate()]
     else:
         cmd += ["-an"]
-    _run(cmd + ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", str(out)])
+    _run(cmd + [*encode.segment_args(), str(out)])
     return keep
 
 
 def _still_segment(png: Path, seconds: float, out: Path) -> None:
     _run(["ffmpeg", "-v", "error", "-y", "-loop", "1", "-framerate", str(FPS), "-i", str(png),
           "-frames:v", str(_frames(seconds)), "-vf", "setsar=1,format=yuv420p",
-          "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", str(out)])
+          *encode.segment_args(), str(out)])
 
 
 # ---------------------------------------------------------------- text layers
@@ -373,6 +375,7 @@ def render(shots: list[Shot] | Timeline, plan: EditPlan, out_path: str | Path, m
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="reel_"))
     size = plan.size
+    encode.configure(plan)
     render.background_modes = []  # what each shot ended up with (replace / frame), for the chat reply
     try:
         # a. per-shot clips
@@ -574,8 +577,8 @@ def render(shots: list[Shot] | Timeline, plan: EditPlan, out_path: str | Path, m
         parts.append(f"[aout0]afade=in:st=0:d=0.4,afade=out:st={max(total - 1.5, 0):.3f}:d=1.5[aout]")
 
         cmd += ["-filter_complex", ";".join(parts), "-map", "[vout]", "-map", "[aout]",
-                "-t", f"{total:.3f}", "-r", str(FPS), "-c:v", "libx264", "-preset", "veryfast",
-                "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
+                "-t", f"{total:.3f}", "-r", str(FPS), *encode.final_args(),
+                "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", encode.audio_bitrate(),
                 "-movflags", "+faststart", str(out_path)]
         ts = time.time()
         _run(cmd)

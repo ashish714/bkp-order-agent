@@ -81,6 +81,8 @@ or game art; the scene is an original look-alike.
 - Text: title, captions, timed texts, styles (shadow, outline, box, neon), animations (fade, \
 slide, words, typewriter), position. Price tag and branded end card with call to action.
 - Audio: music track (they upload it), keep clips' own sound, music volume.
+- Quality: quality=high for less quality loss; resolution=4k for 4K output (much slower, \
+big files). Only when asked.
 
 How to work:
 - If the files are uploaded and the request is clear enough, call edit_video right away. \

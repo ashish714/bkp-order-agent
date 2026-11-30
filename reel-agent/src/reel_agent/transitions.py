@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageEnhance, ImageFilter
 
-from . import procs
+from . import encode, procs
 
 FPS = 30
 
@@ -43,7 +43,7 @@ def write_frames(frames: list[Image.Image], out: Path) -> None:
     W, H = frames[0].size
     proc = subprocess.Popen(
         ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
-         "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+         "-r", str(FPS), "-i", "-", *encode.segment_args(),
          "-pix_fmt", "yuv420p", str(out)],
         stdin=subprocess.PIPE, stderr=subprocess.PIPE,
     )

@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-from . import procs
+from . import encode, procs
 
 FPS = 30
 MODEL_URL = "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx"
@@ -445,7 +445,7 @@ def apply_background(seg: Path, comp: Compositor, t0: float, out: Path, label: s
                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
                             "-r", str(FPS), "-i", "-", "-i", str(seg), "-map", "0:v", "-map", "1:a?",
-                            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+                            *encode.segment_args(), "-pix_fmt", "yuv420p",
                             "-c:a", "copy", str(out)], stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     procs.track(dec)
     procs.track(enc)
