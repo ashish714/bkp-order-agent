@@ -19,6 +19,15 @@ LOOK_FILTERS = {
     "noir": "hue=s=0,eq=contrast=1.35:brightness=-0.03,curves=preset=strong_contrast",
     "faded": "curves=all='0/0.12 1/0.92',eq=saturation=0.8",
     "vivid": "vibrance=intensity=0.6,eq=contrast=1.08",
+    # style grades
+    "sunset": "colorbalance=rs=0.10:gs=-0.02:bs=0.07:rm=0.08:gm=-0.03:bm=-0.02:rh=0.07:gh=0.02:bh=-0.08,"
+              "eq=saturation=1.3:contrast=1.1",
+    "neon": "colorbalance=rs=0.08:bs=0.12:gm=-0.06:rh=-0.04:bh=0.06,eq=saturation=1.35:contrast=1.15:brightness=-0.03",
+    "anime": "eq=saturation=1.45:contrast=1.08:brightness=0.03,"
+             "lutrgb=r='floor(val/24)*24+12':g='floor(val/24)*24+12':b='floor(val/24)*24+12',unsharp=5:5:1.0",
+    "comic": "eq=saturation=1.6:contrast=1.25,"
+             "lutrgb=r='floor(val/48)*48+24':g='floor(val/48)*48+24':b='floor(val/48)*48+24',unsharp=7:7:1.6",
+    "horror": "colorbalance=gs=0.04:bs=0.02:rh=0.02,eq=saturation=0.45:contrast=1.25:brightness=-0.06",
 }
 
 
@@ -76,3 +85,103 @@ def pulse_graph(label_in: str, label_out: str, size, beats, montage_end: float) 
           f"*lt(t,{montage_end:.3f})")
     return (f"{label_in}split[pA][pB];[pB]scale={zw}:{zh},crop={W}:{H}[pC];"
             f"[pA][pC]overlay=0:0:enable='{on}'{label_out}")
+
+
+# ---------------------------------------------------------------- timed camera moves
+def _ease_window(ramp: float, d: float) -> str:
+    """0 -> 1 over `ramp` s, hold, back to 0 over the last `ramp` s (smoothstep), in local time t."""
+    r = max(min(ramp, d / 2), 0.04)
+    return f"(st(0,clip(min(t/{r:.3f},({d:.3f}-t)/{r:.3f}),0,1))*ld(0)*(3-2*ld(0)))"
+
+
+def _zoom_rotate(W: int, H: int, zoom: str, angle: str) -> str:
+    """Zoom (>=1) and rotate around the centre, always filling the frame (no black corners)."""
+    r = max(W, H) / min(W, H)
+    cover = f"(abs(cos({angle}))+{r:.4f}*abs(sin({angle})))"
+    z = f"max({zoom},{cover})" if angle != "0" else zoom
+    sw = f"trunc({W}*{z}/2+1)*2"
+    sh = f"trunc({H}*{z}/2+1)*2"
+    chain = f"scale=w='{sw}':h='{sh}':eval=frame"
+    if angle != "0":
+        chain += f",rotate=a='{angle}':ow={W}:oh={H}:c=black"
+    else:
+        chain += f",crop={W}:{H}"
+    return chain + ",setsar=1"
+
+
+def move_filter(move: dict, size: tuple[int, int]) -> str:
+    """ffmpeg filter for one move, with t = seconds since the move started."""
+    W, H = size
+    d, s, kind = move["duration"], move["strength"], move["move"]
+    if kind == "shake":
+        a = W * 0.03 * s
+        zw, zh = int(W * 1.08) // 2 * 2, int(H * 1.08) // 2 * 2
+        decay = f"(1-0.6*t/{d:.3f})"
+        return (f"scale={zw}:{zh},crop={W}:{H}:x='(iw-{W})/2+{a:.1f}*{decay}*sin(t*57)*cos(t*13)'"
+                f":y='(ih-{H})/2+{a:.1f}*{decay}*cos(t*43)*sin(t*7+1)'")
+    if kind in ("tilt_left", "tilt_right"):
+        sign = -1 if kind == "tilt_left" else 1
+        ang = f"({sign * 0.14 * s:.4f}*{_ease_window(0.3, d)})"
+        return _zoom_rotate(W, H, "1", ang)
+    if kind == "swing":
+        ang = f"({0.10 * s:.4f}*sin(2*PI*t/0.9)*{_ease_window(0.25, d)})"
+        return _zoom_rotate(W, H, "1", ang)
+    if kind == "spin":
+        p = f"clip(t/{d:.3f},0,1)"
+        ang = f"(2*PI*{p}*{p}*(3-2*{p}))"
+        return _zoom_rotate(W, H, "1", ang)
+    if kind == "zoom_in":
+        return _zoom_rotate(W, H, f"(1+{0.3 * s:.3f}*{_ease_window(0.35, d)})", "0")
+    if kind == "zoom_out":
+        p = f"clip(t/{d:.3f},0,1)"
+        return _zoom_rotate(W, H, f"(1+{0.35 * s:.3f}*(1-{p}*{p}*(3-2*{p})))", "0")
+    if kind == "punch":
+        return _zoom_rotate(W, H, f"(1+{0.18 * s:.3f}*exp(-t*{6 / d:.3f}))", "0")
+    if kind == "flash":
+        return f"eq=brightness='{min(0.9, 0.7 * s):.3f}*exp(-t*{4 / d:.3f})':eval=frame"
+    if kind == "blur":
+        return f"gblur=sigma={14 * s:.1f}"
+    if kind == "glitch":
+        o = int(14 * s)
+        return (f"rgbashift=rh={o}:bh=-{o}:gv={max(o // 3, 1)},noise=alls={int(22 * s)}:allf=t,"
+                f"crop={W}:{H}:x='{o}*gt(sin(t*71),0.6)':y=0,scale={W}:{H}")
+    if kind == "bw":
+        return "hue=s=0,eq=contrast=1.12"
+    raise ValueError(kind)
+
+
+def move_windows(moves: list[dict], montage_end: float, fps: int = 30) -> list[tuple[float, float, dict]]:
+    """(start, end, move) on frame boundaries, inside the montage, without overlaps."""
+    out, last = [], 0.0
+    for m in sorted(moves, key=lambda m: m["at"]):
+        a = max(round(m["at"] * fps) / fps, last)
+        b = min(round((m["at"] + m["duration"]) * fps) / fps, montage_end - 1 / fps)
+        if b - a >= 3 / fps:
+            out.append((a, b, {**m, "duration": round(b - a, 4)}))
+            last = b
+    return out
+
+
+def moves_graph(label_in: str, label_out: str, moves: list[dict], size, montage_end: float,
+                fps: int = 30) -> str | None:
+    """Cut the video into pieces around each move, apply the move to its piece, join them back."""
+    wins = move_windows(moves, montage_end, fps)
+    if not wins:
+        return None
+    pieces, pos = [], 0.0
+    for a, b, m in wins:
+        if a > pos + 0.5 / fps:
+            pieces.append((pos, a, None))
+        pieces.append((a, b, m))
+        pos = b
+    pieces.append((pos, None, None))
+    n = len(pieces)
+    parts = [f"{label_in}split={n}" + "".join(f"[mv{i}]" for i in range(n))]
+    for i, (a, b, m) in enumerate(pieces):
+        trim = f"trim=start={a:.4f}" + (f":end={b:.4f}" if b is not None else "")
+        chain = f"[mv{i}]{trim},setpts=PTS-STARTPTS"
+        if m:
+            chain += "," + move_filter(m, size)
+        parts.append(f"{chain},setsar=1,fps={fps},settb=1/{fps}[mp{i}]")
+    parts.append("".join(f"[mp{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=0,settb=1/{fps}{label_out}")
+    return ";".join(parts)

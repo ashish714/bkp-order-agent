@@ -25,7 +25,7 @@ from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
 from . import overlays, procs
 from .beats import Beats, detect_beats, fit_lengths_to_beats
-from .effects import final_effects, glow_graph, look_and_adjust, pulse_graph
+from .effects import final_effects, glow_graph, look_and_adjust, moves_graph, pulse_graph
 from .media import WORKERS, Shot
 from .plan import CUSTOM_TRANSITIONS, NATIVE_TRANSITIONS, EditPlan
 from .transitions import render_custom
@@ -63,6 +63,10 @@ def describe_extras(plan: EditPlan, tl: "Timeline") -> str:
         bits.append("drawn=" + ",".join(drawn))
     if plan.effects:
         bits.append("effects=" + ",".join(plan.effects))
+    if plan.moves:
+        bits.append("moves=" + ",".join(f"{m['move']}@{m['at']:g}s" for m in plan.moves))
+    if plan.background_mode != "keep":
+        bits.append(f"background={plan.style or 'dreamy'}:{plan.background_mode}")
     if plan.fit == "blur":
         bits.append("blur-fill")
     if plan.keep_audio:
@@ -369,11 +373,18 @@ def render(shots: list[Shot] | Timeline, plan: EditPlan, out_path: str | Path, m
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="reel_"))
     size = plan.size
+    render.background_modes = []  # what each shot ended up with (replace / frame), for the chat reply
     try:
         # a. per-shot clips
         t0 = time.time()
         _log(f"rendering {len(tl.shots)} shots, {tl.total:.1f}s video")
         _log("using: " + describe_extras(plan, tl))
+        comp = None
+        if plan.background_mode != "keep":
+            from .backgrounds import Compositor
+            comp = Compositor(plan.style, plan.background_mode, size, tl.montage)
+        bg_modes: list[str] = []
+
         def make_seg(i: int) -> tuple[Path, bool]:
             ts = time.time()
             shot = tl.shots[i]
@@ -383,12 +394,19 @@ def render(shots: list[Shot] | Timeline, plan: EditPlan, out_path: str | Path, m
                 has = False
             else:
                 has = _video_segment(shot, plan, seg, own_audio=not tl.continuous)
+            if comp is not None:
+                from .backgrounds import apply_background
+                styled = tmp / f"seg_{i:03d}_bg.mp4"
+                every = 6 if shot.asset.kind == "photo" else 3   # photos only drift slowly
+                bg_modes.append(apply_background(seg, comp, tl.starts[i], styled, shot.asset.name, every))
+                seg = styled
             _log(f"shot {i + 1}/{len(tl.shots)} {shot.asset.name}: {time.time() - ts:.1f}s")
             return seg, has
 
         # several shots at once: zoompan and decoding are mostly single-threaded
         with ThreadPoolExecutor(max_workers=WORKERS) as pool:
             done = list(pool.map(make_seg, range(len(tl.shots))))
+        render.background_modes = bg_modes
         segs = [d[0] for d in done]
         seg_audio = [d[1] for d in done]
         _log(f"all shots ready: {time.time() - t0:.1f}s")
@@ -493,6 +511,12 @@ def render(shots: list[Shot] | Timeline, plan: EditPlan, out_path: str | Path, m
         if "glow" in plan.effects:
             parts.append(glow_graph(cur, "[glow]", tl.montage, plan.size))
             cur = "[glow]"
+
+        # camera moves at set times ("shake at 12 s"), under the text so the words stay steady
+        mg = moves_graph(cur, "[moved]", plan.moves, plan.size, tl.montage, FPS)
+        if mg:
+            parts.append(mg)
+            cur = "[moved]"
 
         # f. text layers
         H = size[1]

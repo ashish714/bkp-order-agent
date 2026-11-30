@@ -20,7 +20,8 @@ from pathlib import Path
 
 from .media import find_media, pick_shots
 from .plan import EditPlan
-from .planner import MODEL, PLAN_SCHEMA, simple_fields
+from .planner import MODEL, PLAN_SCHEMA, simple_fields, with_style_defaults
+from .plan import MOVES
 from .render import Timeline, prepare_timeline, render
 
 AUDIO_EXT = {".mp3", ".m4a", ".wav", ".aac", ".ogg"}
@@ -66,6 +67,16 @@ set keep_audio=true to keep it under uploaded music. continuous=true forces this
 - Filters (look), adjustments (brightness, contrast, saturation, warmth), effects (vignette, \
 grain, letterbox, shake, retro, glow, sharpen, pulse_on_beat, flash_on_beat).
 - Blur-fill canvas (fit=blur) so nothing gets cropped.
+- Camera moves at a moment (moves): shake, tilt_left, tilt_right, swing, zoom_in, zoom_out, punch, \
+spin, flash, blur, glitch, bw. "Shake the video at 12 seconds" -> moves [{move: shake, at: 12}]. \
+"Tilt at 5 s" -> tilt_right. Send the whole list; add to the moves already in the plan.
+- Styles (style): put the people / product from the raw footage in a themed world: sunset_city \
+(GTA-style open-world game: sunset, palms, skyline; use it for "GTA", "GTA 6", "Vice City"), \
+cyberpunk, synthwave (80s), anime, comic, horror, dreamy, space. The subject is cut out and the \
+scene is put behind them (background=replace); shots with no clear subject go on a card over \
+the scene. background=frame always uses the card, keep leaves the real background. A style \
+also brings a matching look, effects, text style and transition. Never copy logos, characters \
+or game art; the scene is an original look-alike.
 - End card (product, price, CTA, @handle) only appears when there's a product, price or handle.
 - Text: title, captions, timed texts, styles (shadow, outline, box, neon), animations (fade, \
 slide, words, typewriter), position. Price tag and branded end card with call to action.
@@ -86,7 +97,7 @@ captions, texts, cut_transitions, clip lists) send the complete new list.
 - Titles and captions: short and punchy. No hashtags or emojis unless the user uses them.
 - If no files are uploaded yet, ask them to add photos or clips first.
 - Replies: one or two short sentences of plain text, no markdown. Say what you changed.
-- Not possible here: AI-generated footage, removing objects or backgrounds, voiceover, \
+- Not possible here: AI-generated footage, removing single objects, voiceover, \
 auto-captions from speech, stickers/emoji, stabilizing shaky footage, keyframing a single \
 moment. Say so briefly and \
 offer the closest thing you can do."""
@@ -250,6 +261,19 @@ class ReelChat:
                 speeds = dict(base.get("clip_speeds", {}))
                 speeds[name] = 0.5 if sp.group(1).startswith("slow") else 2.0
                 changes["clip_speeds"] = speeds
+        # moves add to what's there ("remove the shake" takes them out)
+        old_moves = list(base.get("moves", []))
+        for kind in MOVES:
+            word = kind.split("_")[0]
+            if re.search(rf"\b(remove|no|without|delete|undo)\b[^,.]*\b{word}", m):
+                old_moves = [x for x in old_moves if x["move"] != kind]
+                changes.setdefault("moves", None)
+        if changes.get("moves"):
+            old_moves = [x for x in old_moves
+                         if not any(abs(x["at"] - n["at"]) < 0.3 for n in changes["moves"])]
+            changes["moves"] = old_moves + changes["moves"]
+        elif "moves" in changes and changes["moves"] is None:
+            changes["moves"] = old_moves
         # effects and per-cut transitions add to what's there
         if changes.get("effects"):
             changes["effects"] = list(dict.fromkeys(base.get("effects", []) + changes["effects"]))
@@ -285,6 +309,7 @@ class ReelChat:
             self.order = [f for f in order if f in files]
 
         base = self.plan.to_dict() if self.plan else {}
+        changes = with_style_defaults(changes, base)
         self.plan = EditPlan.from_dict({**base, **changes})
 
         assets = [a for a in find_media(self.media_dir) if a.name not in self.exclude]
@@ -305,6 +330,10 @@ class ReelChat:
             return Turn("", plan=self.plan.to_dict(), error=f"The render failed: {e}")
         self.timeline = tl
         note = ""
+        modes = getattr(render, "background_modes", [])
+        if self.plan.background_mode == "replace" and modes and "replace" not in modes:
+            note += (" (I couldn't cut out the subject, so the shots are on a card over the "
+                     f"{self.plan.style.replace('_', ' ')} scene.)")
         if self.plan.beat_sync and not tl.beats:
             note = (" (Beat sync is on, but there's no music with a clear beat, so normal pacing was used.)"
                     if music else " (Upload a music file to use beat sync.)")

@@ -12,8 +12,8 @@ import json
 import os
 import re
 
-from .plan import (CUSTOM_TRANSITIONS, EFFECTS, FORMATS, LOOKS, NATIVE_TRANSITIONS, PACES, POSITIONS,
-                   TEXT_ANIMATIONS, TEXT_STYLES, TRANSITIONS, EditPlan)
+from .plan import (BACKGROUNDS, CUSTOM_TRANSITIONS, EFFECTS, FORMATS, LOOKS, MOVES, NATIVE_TRANSITIONS, PACES,
+                   POSITIONS, STYLES, TEXT_ANIMATIONS, TEXT_STYLES, TRANSITIONS, EditPlan, style_defaults)
 
 MODEL = "claude-opus-5-5"
 
@@ -30,10 +30,113 @@ def simple_plan(prompt: str) -> EditPlan:
     return EditPlan.from_dict(simple_fields(prompt))
 
 
+# Camera moves people ask for at a moment: "shake the video at 12 seconds", "tilt left at 5s for 2 sec".
+MOVE_WORDS = [
+    ("tilt_left", r"\btilt(?:s|ed|ing)?\b(?:\s+(?:it|the\s+\w+))?\s+(?:to\s+(?:the\s+)?)?left"),
+    ("tilt_right", r"\btilt(?:s|ed|ing)?\b(?:\s+(?:it|the\s+\w+))?\s+(?:to\s+(?:the\s+)?)?right"),
+    ("tilt_right", r"\btilt(?:s|ed|ing)?\b|\bdutch angle"),
+    ("swing", r"\bswing(?:s|ing)?\b|\bwobble\b|\brock(?:ing)? (?:the |it)"),
+    ("zoom_in", r"\bzoom(?:s|ing)?\s*in(?:to)?\b|\bpush(?:es|ing)? in\b|\bzoom(?:s|ing)?\b(?!\s*out)"),
+    ("zoom_out", r"\bzoom(?:s|ing)?\s*out\b|\bpull(?:s|ing)? (?:back|out)\b"),
+    ("punch", r"\bpunch(?:[- ]?in)?\b|\bzoom pop\b|\bpop zoom\b|\bbounce\b"),
+    ("spin", r"\b(?:spin|rotate|turn)(?:s|ning|ing)?\s+(?:it|the\s+(?:video|camera|clip|shot|screen|frame))|\b360\b"),
+    ("shake", r"\bshak(?:e|es|ing|y)\b|\bcamera shake\b|\bjitter\b"),
+    ("flash", r"\bflash(?:es)?\b(?!\s+(?:transition|on))"),
+    ("blur", r"\bblur(?:s|ry)?\b(?!\s*(?:transition|background|bg|fill))"),
+    ("glitch", r"\bglitch(?:es|y)?\s+(?:it|the\s+(?:video|screen|frame)|effect)|\brgb split\b"),
+    ("bw", r"black[ _](?:and|&)[ _]white|\bb&w\b|gr[ae]yscale|\bmonochrome\b"),
+]
+_TIME = (r"(?:\b(?:at|@|around|on|from)\s*(?:the\s*)?(?:(\d{1,2}):(\d{2})|(\d{1,3}(?:\.\d+)?)\s*"
+         r"(?:s|sec|secs|second|seconds)?\b)(?:\s*mark)?)")
+_FOR = r"\bfor\s+(\d{1,2}(?:\.\d+)?)\s*(?:s|sec|secs|second|seconds)\b"
+
+STYLE_WORDS = [
+    ("sunset_city", r"\bgta\s*(?:6|vi|v|5)?\b|grand theft|vice city|los santos|miami", True),
+    ("cyberpunk", r"cyber\s?punk|neon city|blade\s?runner", True),
+    ("synthwave", r"synth\s?wave|retro\s?wave|outrun|\b80s\b|eighties", True),
+    ("anime", r"\banime\b|\bmanga\b", True),
+    ("comic", r"comic(?: book)?|cartoon|pop art", True),
+    ("horror", r"horror|spooky|scary|halloween|creepy", False),
+    ("dreamy", r"dreamy|fairy\s?tale", False),
+    ("space", r"outer space|\bspace\b|galaxy|cosmic", False),
+]
+
+
+def _blank(text: str, a: int, b: int) -> str:
+    return text[:a] + " " * (b - a) + text[b:]
+
+
+def parse_moves(p: str) -> tuple[list[dict], str]:
+    """Timed camera moves in lower-case text p. Returns (moves, p with those words blanked out)."""
+    moves: list[dict] = []
+    out = p
+    pos = 0
+    q = p.replace("black and white", "black_and_white")  # same length, so positions still match p
+    for clause in re.split(r"([,;!\n]|\.(?!\d)|\bthen\b|\band\b|\balso\b)", q):
+        start, pos = pos, pos + len(clause)
+        found, taken = [], []
+        for kind, pat in MOVE_WORDS:
+            for m in re.finditer(pat, clause):
+                if re.match(r"\s*transitions?\b", clause[m.end():]):
+                    continue
+                if any(a < m.end() and m.start() < b for a, b in taken):
+                    continue
+                found.append((m.start(), m.end(), kind))
+                taken.append((m.start(), m.end()))
+        if not found:
+            continue
+        times = []
+        for t in re.finditer(_TIME, clause):
+            sec = int(t.group(1)) * 60 + int(t.group(2)) if t.group(1) else float(t.group(3))
+            times.append((t.start(), t.end(), float(sec)))
+        if not times:
+            continue
+        dur = re.search(_FOR, clause)
+        found.sort()
+        when = None
+        for k, (a, b, kind) in enumerate(found):
+            after = [t for t in times if t[0] >= b]
+            t = (after[0] if after else times[-1])[2] if k >= len(times) else times[k][2]
+            if when is not None and t <= when[0]:
+                t = when[0] + when[1]      # "shake and zoom in at 5s": one after the other
+            d = float(dur.group(1)) if dur else MOVES[kind]
+            moves.append({"move": kind, "at": t, "duration": d})
+            when = (t, d)
+            out = _blank(out, start + a, start + b)
+        for a, b, _ in times:
+            out = _blank(out, start + a, start + b)
+        if dur:
+            out = _blank(out, start + dur.start(), start + dur.end())
+    return moves, out
+
+
 def simple_fields(prompt: str) -> dict:
     """Only the plan fields the text actually mentions (used for chat edits too)."""
     p = prompt.lower()
     plan: dict = {}
+
+    # styles ("gta 6 style") and timed camera moves first, so their words aren't read as other things
+    for style, pat, strong in STYLE_WORDS:
+        m = re.search(pat, p)
+        if m and (strong or re.search(r"style|background|backdrop|theme|world|scene|vibe|look", p)):
+            plan["style"] = style
+            p = _blank(p, m.start(), m.end())
+            break
+    if re.search(r"\bno style\b|remove (?:the )?style|normal style|plain style", p):
+        plan["style"] = ""
+        plan["background"] = "auto"
+    if re.search(r"keep (?:the |my )?(?:original |real )?background|no (?:new |fake )?background|"
+                 r"original background", p):
+        plan["background"] = "keep"
+    elif re.search(r"\b(?:in a|as a|on a) (?:card|frame)\b|\bframed\b|picture in picture", p):
+        plan["background"] = "frame"
+    elif re.search(r"(?:remove|replace|change|swap|new) (?:the |my )?background|background (?:replace|removal)", p):
+        plan["background"] = "replace"
+    moves, p = parse_moves(p)
+    if moves:
+        plan["moves"] = moves
+    if re.search(r"no (?:camera )?moves|remove (?:the |all )?(?:camera )?moves", p):
+        plan["moves"] = []
     timed = re.findall(r"(?:at|@|around)\s*(?:the\s*)?(\d{1,2}(?:\.\d)?)\s*(?:s|sec|secs|second|seconds)?\b(?:\s*mark)?", p)
     p_dur = re.sub(r"(?:at|@|around)\s*(?:the\s*)?\d{1,2}(?:\.\d)?\s*(?:s|sec|secs|second|seconds)?\b(?:\s*mark)?", " ", p)
 
@@ -137,7 +240,7 @@ def simple_fields(prompt: str) -> dict:
                 found.append((m.start(), m.end(), name))
     found.sort()
     tr_words = [n for _, _, n in found if n not in ("cut", "zoom", "blur", "flash", "slice", "shake", "radial")
-                or re.search(rf"\b{n}\s+(transition|effect)s?", p)]
+                or re.search(rf"\b{n}\s+transitions?", p)]
     if re.search(r"mix(ed)?\s+transitions|different transitions|variety of transitions|all (kinds of )?transitions", p):
         plan["transition"] = "mixed"
     if timed and tr_words:
@@ -202,6 +305,9 @@ def simple_fields(prompt: str) -> dict:
     if m:
         plan["caption_position"] = "center" if m.group(1) == "middle" else m.group(1)
 
+    if plan.get("style"):
+        for k, v in style_defaults(plan["style"]).items():
+            plan.setdefault(k, v)
     return plan
 
 
@@ -237,6 +343,24 @@ PLAN_SCHEMA = {
         "effects": {"type": "array", "items": {"type": "string", "enum": list(EFFECTS)},
                     "description": "Full list of effects to apply (send the whole list; [] removes all). "
                                    "*_on_beat effects need music."},
+        "moves": {"type": "array", "description":
+                  "Camera moves at a moment (send the complete list; [] removes all). 'Shake the video at 12 "
+                  "seconds' -> {move: shake, at: 12}. tilt = tilt_right. Default durations: shake 0.8, tilt 1.2, "
+                  "swing 1.4, zoom_in 1.2 (zooms in, holds, eases back), zoom_out 1.0, punch 0.4, spin 0.8, "
+                  "flash 0.35, blur 0.8, glitch 0.5, bw 1.5. strength 0.2-2.5 (1 = normal).",
+                  "items": {"type": "object", "properties": {
+                      "move": {"type": "string", "enum": list(MOVES)}, "at": {"type": "number"},
+                      "duration": {"type": "number"}, "strength": {"type": "number"}},
+                      "required": ["move", "at"]}},
+        "style": {"type": "string", "enum": [""] + list(STYLES), "description":
+                  "Themed world behind the subject of the raw footage: " +
+                  "; ".join(f"{k} = {v['label']}" for k, v in STYLES.items()) +
+                  ". 'GTA 6 style' / 'GTA' -> sunset_city. Also sets a matching look, effects, text style and "
+                  "transition unless the user chose those. '' removes the style."},
+        "background": {"type": "string", "enum": list(BACKGROUNDS), "description":
+                       "auto = replace when a style is set. replace = cut out the people/product and put the "
+                       "style's scene behind them; frame = the whole shot on a rounded card over the scene; "
+                       "keep = original background (style only changes the look)."},
         "fit": {"type": "string", "enum": ["crop", "blur"],
                 "description": "crop = fill the frame; blur = show the whole shot over a blurred copy."},
         "clip_speeds": {"type": "object", "additionalProperties": {"type": "number"},
@@ -279,7 +403,10 @@ Rules:
 - Choose the look and pace that match the mood they describe.
 - Only turn on extras the user asks for (effects, sharpen, blur-fill, keep_audio, beat_sync, \
 drawn transitions like spin/flip/whip/glitch, words/typewriter text). Otherwise: fades, fade \
-text, no effects. Extras make rendering slower."""
+text, no effects. Extras make rendering slower.
+- Camera moves at a time ("shake at 12 s", "tilt at 5 s", "zoom in at 8 s") go in moves.
+- A style or world ("GTA 6 style", "cyberpunk", "anime") goes in style; it puts that scene behind \
+the subject of the footage."""
 
 
 def claude_plan(prompt: str, media_names: list[str] | None = None, client=None) -> EditPlan:
@@ -298,8 +425,22 @@ def claude_plan(prompt: str, media_names: list[str] | None = None, client=None) 
     for block in msg.content:
         if getattr(block, "type", None) == "tool_use":
             data = block.input if isinstance(block.input, dict) else json.loads(block.input)
-            return EditPlan.from_dict(data)
+            return EditPlan.from_dict(with_style_defaults(data))
     raise RuntimeError("Claude did not return an edit plan")
+
+
+def with_style_defaults(changes: dict, current: dict | None = None) -> dict:
+    """When the style changes, fill in its look/effects/text/transition unless they were given too."""
+    style = changes.get("style")
+    if not style or (current or {}).get("style") == style:
+        return changes
+    out = dict(changes)
+    for k, v in style_defaults(style).items():
+        if k == "effects":
+            out["effects"] = list(dict.fromkeys((out.get("effects") or (current or {}).get("effects") or []) + v))
+        else:
+            out.setdefault(k, v)
+    return out
 
 
 def make_plan(prompt: str, media_names: list[str] | None = None, mode: str | None = None) -> tuple[EditPlan, str]:

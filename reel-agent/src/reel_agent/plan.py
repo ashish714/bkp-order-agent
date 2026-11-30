@@ -17,7 +17,8 @@ FORMATS = {
 
 # Color filters (CapCut "Filters").
 LOOKS = ("natural", "warm", "cool", "moody", "vibrant", "bw", "clean",
-         "vintage", "film", "cinematic", "golden", "pastel", "noir", "faded", "vivid")
+         "vintage", "film", "cinematic", "golden", "pastel", "noir", "faded", "vivid",
+         "sunset", "neon", "anime", "comic", "horror")
 
 # Transitions. Names CapCut users know map onto ffmpeg's xfade transitions or
 # onto custom ones drawn frame by frame (see transitions.py).
@@ -42,6 +43,43 @@ ALIASES = {"slide": "slide_left", "wipe": "wipe_left", "whip": "whip_left", "cub
 EFFECTS = ("vignette", "grain", "letterbox", "shake", "retro", "glow", "sharpen",
            "pulse_on_beat", "flash_on_beat")
 
+# Camera moves at a moment in the video ("shake at 12 s", "tilt at 5 s"). Default seconds each.
+MOVES = {
+    "shake": 0.8, "tilt_left": 1.2, "tilt_right": 1.2, "swing": 1.4, "zoom_in": 1.2, "zoom_out": 1.0,
+    "punch": 0.4, "spin": 0.8, "flash": 0.35, "blur": 0.8, "glitch": 0.5, "bw": 1.5,
+}
+MOVE_ALIASES = {"tilt": "tilt_right", "rotate": "tilt_right", "dutch": "tilt_right", "camera_shake": "shake",
+                "zoom": "zoom_in", "zoom_pop": "punch", "pop": "punch", "bounce": "punch",
+                "white_flash": "flash", "black_and_white": "bw", "grayscale": "bw", "rock": "swing",
+                "wobble": "swing", "rgb_split": "glitch", "spin_360": "spin"}
+
+# Styles: a themed background behind the people / product in the raw footage, plus the matching
+# look, effects, text and transitions. Background replacement needs onnxruntime (see backgrounds.py).
+STYLES = {
+    "sunset_city": {"label": "sunset city (GTA-style open-world game)", "look": "sunset",
+                    "effects": ["vignette"], "text_style": "outline", "transition": "whip_left"},
+    "cyberpunk": {"label": "cyberpunk neon city", "look": "neon", "effects": ["glow"],
+                  "text_style": "neon", "transition": "glitch"},
+    "synthwave": {"label": "80s synthwave", "look": "sunset", "effects": ["glow"],
+                  "text_style": "neon", "transition": "flash"},
+    "anime": {"label": "anime sky", "look": "anime", "effects": [], "text_style": "outline",
+              "transition": "flash"},
+    "comic": {"label": "comic book", "look": "comic", "effects": [], "text_style": "box",
+              "transition": "slide_left"},
+    "horror": {"label": "horror night", "look": "horror", "effects": ["grain", "vignette"],
+               "text_style": "shadow", "transition": "fade_black"},
+    "dreamy": {"label": "dreamy pastel", "look": "pastel", "effects": ["glow"], "text_style": "shadow",
+               "transition": "dissolve"},
+    "space": {"label": "outer space", "look": "cinematic", "effects": ["vignette"], "text_style": "neon",
+              "transition": "fade"},
+}
+STYLE_ALIASES = {"gta": "sunset_city", "gta_6": "sunset_city", "gta6": "sunset_city", "gta_vi": "sunset_city",
+                 "vice_city": "sunset_city", "miami": "sunset_city", "los_santos": "sunset_city",
+                 "neon_city": "cyberpunk", "80s": "synthwave", "retrowave": "synthwave", "outrun": "synthwave",
+                 "cartoon": "comic", "comic_book": "comic", "spooky": "horror", "scary": "horror",
+                 "halloween": "horror", "galaxy": "space", "cosmic": "space", "pastel": "dreamy"}
+BACKGROUNDS = ("auto", "keep", "replace", "frame")
+
 PACES = ("slow", "medium", "fast")
 TEXT_STYLES = ("shadow", "outline", "box", "neon")
 TEXT_ANIMATIONS = ("fade", "slide", "words", "typewriter")
@@ -52,6 +90,24 @@ def norm_transition(name: str) -> str:
     n = str(name or "").strip().lower().replace("-", "_").replace(" ", "_")
     n = ALIASES.get(n, n)
     return n if n in TRANSITIONS else "auto"
+
+
+def norm_move(name: str) -> str | None:
+    n = str(name or "").strip().lower().replace("-", "_").replace(" ", "_")
+    n = MOVE_ALIASES.get(n, n)
+    return n if n in MOVES else None
+
+
+def norm_style(name: str) -> str:
+    n = str(name or "").strip().lower().replace("-", "_").replace(" ", "_")
+    n = STYLE_ALIASES.get(n, n)
+    return n if n in STYLES else ""
+
+
+def style_defaults(style: str) -> dict:
+    """Plan fields a style sets, unless the user chose them."""
+    st = STYLES.get(norm_style(style))
+    return {k: (list(v) if isinstance(v, list) else v) for k, v in st.items() if k != "label"} if st else {}
 
 
 @dataclass
@@ -74,6 +130,11 @@ class EditPlan:
     warmth: float = 0.0
     effects: list[str] = field(default_factory=list)
     fit: str = "crop"               # "crop" fills the frame; "blur" shows the whole shot on a blurred copy
+    moves: list[dict] = field(default_factory=list)  # [{"move": "shake", "at": 12, "duration": 0.8, "strength": 1}]
+
+    # Style: themed background behind the subject ("gta 6 style")
+    style: str = ""
+    background: str = "auto"        # auto = replace when a style is set; keep; replace; frame (footage in a card)
 
     # Per-clip edits, keyed by file name
     clip_speeds: dict[str, float] = field(default_factory=dict)
@@ -113,6 +174,22 @@ class EditPlan:
             setattr(self, k, float(min(max(_num(getattr(self, k), 0), -1.0), 1.0)))
         self.music_volume = float(min(max(_num(self.music_volume, 0.8), 0.0), 1.0))
         self.fit = self.fit if self.fit in ("crop", "blur") else "crop"
+        self.style = norm_style(self.style)
+        self.background = self.background if self.background in BACKGROUNDS else "auto"
+        moves = []
+        for m in self.moves or []:
+            if not isinstance(m, dict) or m.get("at") is None:
+                continue
+            kind = norm_move(m.get("move") or m.get("type") or "")
+            if not kind:
+                continue
+            moves.append({
+                "move": kind,
+                "at": round(max(0.0, _num(m["at"], 0)), 2),
+                "duration": round(min(max(_num(m.get("duration"), MOVES[kind]), 0.2), 10.0), 2),
+                "strength": round(min(max(_num(m.get("strength"), 1), 0.2), 2.5), 2),
+            })
+        self.moves = sorted(moves, key=lambda m: m["at"])[:20]
         self.effects = list(dict.fromkeys(e for e in (self.effects or []) if e in EFFECTS))
         self.text_style = self.text_style if self.text_style in TEXT_STYLES else "shadow"
         self.text_animation = self.text_animation if self.text_animation in TEXT_ANIMATIONS else "fade"
@@ -157,6 +234,15 @@ class EditPlan:
     def show_end_card(self) -> bool:
         """The end card sells something: only show it when there's a product, price or handle."""
         return self.end_card and bool(self.product or self.price or self.handle)
+
+    @property
+    def background_mode(self) -> str:
+        """keep / replace / frame, after resolving auto."""
+        if self.background == "auto":
+            return "replace" if self.style else "keep"
+        if self.background in ("replace", "frame") and not self.style:
+            return "keep" if self.background == "replace" else "frame"
+        return self.background
 
     @property
     def size(self) -> tuple[int, int]:

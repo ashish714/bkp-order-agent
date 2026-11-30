@@ -29,7 +29,7 @@ def test_simple_plan_other_formats_and_moods():
 
 
 def test_plan_sanitises_bad_values():
-    p = EditPlan.from_dict({"format": "imax", "duration": 999, "look": "neon",
+    p = EditPlan.from_dict({"format": "imax", "duration": 999, "look": "sparkly",
                             "brand_color": "nope", "speed": 9, "unknown": 1})
     assert (p.format, p.duration, p.look, p.brand_color, p.speed) == ("reel", 90, "natural", "#111111", 3.0)
     assert EditPlan(brand_color="fff").brand_color == "#FFFFFF"

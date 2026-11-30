@@ -42,6 +42,22 @@ The main CapCut editing tools, driven by a sentence instead of a timeline.
 - **Adjust:** brightness, contrast, saturation, warmth.
 - **Effects:** vignette, film grain, letterbox bars, camera shake, retro/VHS, glow, sharpen, **zoom pulse on the beat**, **flash on the beat**.
 
+**Camera moves at a moment** ("shake the video at 12 seconds", "tilt at 5 s", "zoom in at 8 s for 2 seconds")
+- **shake**, **tilt** left/right, **swing**, **zoom in** (and hold), **zoom out**, **punch** zoom, **spin** 360°,
+  **flash**, **blur**, **glitch**, **black & white**. Times like `12s`, `12 seconds` or `0:12`; optional `for 2 seconds`.
+- Follow-ups add to them ("also tilt at 9s"); "remove the shake" takes one out. Text stays steady on top.
+
+**Styles: put the footage in a themed world** ("GTA 6 style", "cyberpunk", "anime style")
+- The people / product in your raw footage are cut out and placed in front of a drawn scene that slowly drifts:
+  **sunset city** (GTA-style: sunset, palms, skyline over the water; say "GTA", "GTA 6" or "Vice City"),
+  **cyberpunk** neon city, **synthwave** (80s), **anime** sky, **comic** book, **horror** night, **dreamy** pastel, **outer space**.
+- A style also brings a matching color grade, effects, text style and transition, unless you pick your own.
+- "keep the original background" keeps the real background and only changes the look; "in a card" shows the whole
+  shot on a rounded card over the scene. Shots with no clear subject (e.g. a landscape) automatically use the card.
+- Cutting out uses a small model (U2-Net, 4.5 MB, downloaded once to `~/.reel-agent/models`) run with
+  `onnxruntime` (`pip install -e ".[bg]"`). Without it, shots go on the card. The scenes are original drawings,
+  not game art.
+
 **Text**
 - Opening title, captions, and text at exact times ("Sale ends Sunday" at 10 s).
 - **Styles:** shadow, outline, box, neon. **Animations:** fade, slide in, word-by-word, typewriter. Top, center or bottom.
@@ -51,9 +67,10 @@ The main CapCut editing tools, driven by a sentence instead of a timeline.
 **Audio**
 - Your music track, fitted and faded. **Keep the clips' own sound** (music turns down under it). Music volume.
 
-**Not possible:** AI-generated footage, object/background removal, voiceover, auto-captions from speech, stickers/emoji, stabilizing shaky footage, keyframing one moment.
+**Not possible:** AI-generated footage, removing single objects, voiceover, auto-captions from speech, stickers/emoji, stabilizing shaky footage, keyframing one moment.
 
-Extras that cost render time (effects, drawn transitions, word-by-word text, clip sound, beat sync) are only
+Extras that cost render time (effects, drawn transitions, word-by-word text, clip sound, beat sync, styled
+backgrounds, which are the slowest) are only
 used when you ask for them. Each render prints `[reel] using: …` in the Terminal. Quitting the app with
 Ctrl+C also stops any render in progress.
 
@@ -63,7 +80,7 @@ A web page where you drag in photos and clips, describe the video, watch it, and
 chatting to change it.
 
 ```bash
-pip install -e ".[ai,heic,web]"
+pip install -e ".[ai,heic,web,bg]"
 export ANTHROPIC_API_KEY=sk-ant-...     # optional; without it you get simple (keyword) mode
 reel-agent-web
 ```
@@ -110,7 +127,7 @@ winget install ffmpeg
 
 cd reel-agent
 python3 -m venv .venv && source .venv/bin/activate
-pip install -e ".[ai,heic,dev]"     # ai = Claude mode, heic = iPhone photos
+pip install -e ".[ai,heic,bg,dev]"  # ai = Claude mode, heic = iPhone photos, bg = style backgrounds
 ```
 
 ## Usage
@@ -135,6 +152,7 @@ Examples:
 reel-agent ./drop "square post, vibrant, fast, Rs 1499, DM to order, @lorven.interio"
 reel-agent ./shoot "youtube, moody, slow motion, 30 seconds" --music track.mp3
 reel-agent ./candle "cozy autumn vibe, short" --mode claude --save-plan plan.json --dry-run
+reel-agent ./dance "gta 6 style, shake the video at 12 seconds, tilt at 5s, zoom in at 8s"
 ```
 
 A plan file looks like this (every field is optional):
@@ -144,7 +162,9 @@ A plan file looks like this (every field is optional):
   "format": "reel", "duration": 14, "look": "warm", "transition": "slide", "pace": "medium",
   "title": "Autumn glow", "product": "Soy Candle", "price": "$24", "cta": "Shop now",
   "handle": "@glowco", "captions": ["Hand-poured", "Clean 40-hour burn"],
-  "brand_color": "#6D4C41", "text_color": "#FFFFFF", "end_card": true
+  "brand_color": "#6D4C41", "text_color": "#FFFFFF", "end_card": true,
+  "moves": [{"move": "shake", "at": 12, "duration": 0.8}, {"move": "tilt_left", "at": 5}],
+  "style": "sunset_city", "background": "auto"
 }
 ```
 
@@ -165,7 +185,8 @@ folder + description
    ├─ procs.py     tracks ffmpeg processes so quitting the app stops them
    ├─ beats.py     beat detection (numpy) → cut times snapped to beats
    ├─ transitions.py  spin / flip / cube / whip / zoom / glitch / shake drawn with Pillow
-   ├─ effects.py   filters, adjustments, effects as ffmpeg filter strings
+   ├─ effects.py   filters, adjustments, effects, timed camera moves (ffmpeg filter strings)
+   ├─ backgrounds.py  style scenes (Pillow) + subject cut-out (U2-Net, onnxruntime) composited per shot
    ├─ overlays.py  draw title / price tag / captions / end card as PNGs (Pillow)
    └─ render.py    ffmpeg: one clip per shot (zoom/pan, look) → xfade chain
                    → overlays → music → MP4 (H.264 + AAC, faststart)
