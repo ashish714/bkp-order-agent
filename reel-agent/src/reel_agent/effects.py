@@ -1,6 +1,8 @@
 """Filters (looks), adjustments and effects as ffmpeg filter strings."""
 from __future__ import annotations
 
+import re
+
 from .plan import EditPlan
 
 LOOK_FILTERS = {
@@ -94,19 +96,22 @@ def _ease_window(ramp: float, d: float) -> str:
     return f"(st(0,clip(min(t/{r:.3f},({d:.3f}-t)/{r:.3f}),0,1))*ld(0)*(3-2*ld(0)))"
 
 
-def _zoom_rotate(W: int, H: int, zoom: str, angle: str) -> str:
-    """Zoom (>=1) and rotate around the centre, always filling the frame (no black corners)."""
+def _zoom_rotate(W: int, H: int, zoom: str, angle: str, fps: int = 30) -> str:
+    """Zoom (>=1) and rotate around the centre, always filling the frame (no black corners).
+
+    Done with one `perspective` filter so the frame size never changes: newer ffmpeg builds
+    refuse filters (like scale with eval=frame) that change the size from frame to frame."""
+    T = f"(in/{fps})"
+    zoom, angle = re.sub(r"\bt\b", T, zoom), re.sub(r"\bt\b", T, angle)  # local time -> frame count
     r = max(W, H) / min(W, H)
-    cover = f"(abs(cos({angle}))+{r:.4f}*abs(sin({angle})))"
-    z = f"max({zoom},{cover})" if angle != "0" else zoom
-    sw = f"trunc({W}*{z}/2+1)*2"
-    sh = f"trunc({H}*{z}/2+1)*2"
-    chain = f"scale=w='{sw}':h='{sh}':eval=frame"
-    if angle != "0":
-        chain += f",rotate=a='{angle}':ow={W}:oh={H}:c=black"
-    else:
-        chain += f",crop={W}:{H}"
-    return chain + ",setsar=1"
+    z = f"max({zoom},abs(cos({angle}))+{r:.4f}*abs(sin({angle})))" if angle != "0" else zoom
+    cx, cy = W / 2, H / 2
+    pts = []
+    for dx, dy in ((-cx, -cy), (cx, -cy), (-cx, cy), (cx, cy)):
+        pts.append(f"{cx:.1f}+({dx:.1f}*cos({angle})-({dy:.1f})*sin({angle}))/({z})")
+        pts.append(f"{cy:.1f}+({dx:.1f}*sin({angle})+({dy:.1f})*cos({angle}))/({z})")
+    names = ("x0", "y0", "x1", "y1", "x2", "y2", "x3", "y3")
+    return "perspective=" + ":".join(f"{n}='{e}'" for n, e in zip(names, pts)) + ":interpolation=linear:eval=frame"
 
 
 def move_filter(move: dict, size: tuple[int, int]) -> str:
