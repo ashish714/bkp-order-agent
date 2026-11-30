@@ -43,8 +43,20 @@ The main CapCut editing tools, driven by a sentence instead of a timeline.
 - **Effects:** vignette, film grain, letterbox bars, camera shake, retro/VHS, glow, sharpen, **zoom pulse on the beat**, **flash on the beat**.
 
 **Camera moves at a moment** ("shake the video at 12 seconds", "tilt at 5 s", "zoom in at 8 s for 2 seconds")
-- **shake**, **tilt** left/right, **swing**, **zoom in** (and hold), **zoom out**, **punch** zoom, **spin** 360°,
-  **flash**, **blur**, **glitch**, **black & white**. Times like `12s`, `12 seconds` or `0:12`; optional `for 2 seconds`.
+- **shake** (handheld), **tilt** left/right (dutch angle), **swing**, **zoom in** (and hold), **zoom out**,
+  **punch** (snap / crash zoom), **spin** 360°, **rotate 180**, **flash**, **blur**, **glitch**, **black & white**.
+- **pan** left/right (truck), **tilt up/down** (pedestal), **crane** up/down, **dolly in/out** (push in / pull out),
+  **reveal** (fade in while zooming out), **dolly zoom** (vertigo: the background zooms while the subject keeps
+  its size; needs the cut-out model, otherwise a push-in), **freeze frame**, **stutter**, **motion trail**.
+- Times like `12s`, `12 seconds` or `0:12`; optional `for 2 seconds`.
+- These are made by moving inside the frame you filmed. Real tracking, orbit, crane or drone shots, and shot
+  angles (low angle, bird's-eye, POV...) have to be filmed that way.
+
+**Speed**
+- **Slow motion**, **super slow motion** (smooth: in-between frames are made with optical flow, slow to render),
+  **fast forward**, **timelapse** (6x), **hyperlapse** (8x), up to 10x.
+- **Speed ramps**: "speed ramp" (fast → slow → fast in every clip), "ramp to slow motion", "ramp to fast", or for one
+  clip ("speed ramp 44"). Ramped clips drop their own sound.
 - Follow-ups add to them ("also tilt at 9s"); "remove the shake" takes one out. Text stays steady on top.
 
 **Styles: put the footage in a themed world** ("GTA 6 style", "cyberpunk", "anime style")

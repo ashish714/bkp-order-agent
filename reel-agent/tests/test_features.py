@@ -26,10 +26,10 @@ def test_plan_normalises_transitions_and_lists():
     p = EditPlan.from_dict({"transition": "Whip", "cut_transitions": [
         {"cut": 2, "transition": "turn"}, {"at": "15", "transition": "dip to black"},
         {"transition": "spin"}, "junk"], "effects": ["grain", "nope", "grain"],
-        "clip_speeds": {"a.mp4": 9}, "texts": [{"text": " Sale ", "at": 3, "position": "side"}, {"text": ""}]})
+        "clip_speeds": {"a.mp4": 99}, "texts": [{"text": " Sale ", "at": 3, "position": "side"}, {"text": ""}]})
     assert p.transition == "whip_left"
     assert p.cut_transitions == [{"cut": 2, "transition": "flip"}, {"at": 15.0, "transition": "fade_black"}]
-    assert p.effects == ["grain"] and p.clip_speeds == {"a.mp4": 3.0}
+    assert p.effects == ["grain"] and p.clip_speeds == {"a.mp4": 10.0}
     assert p.texts == [{"text": "Sale", "at": 3.0, "duration": 2.5, "position": "center"}]
 
 

@@ -480,3 +480,65 @@ def apply_background(seg: Path, comp: Compositor, t0: float, out: Path, label: s
     if code != 0:
         raise RuntimeError(f"styled background failed for {label}: " + enc.stderr.read().decode()[-400:])
     return mode
+
+
+# ---------------------------------------------------------------- dolly zoom (vertigo)
+def apply_vertigo(seg: Path, a: float, b: float, start: float, dur: float, strength: float, out: Path) -> None:
+    """Between a and b seconds of the shot, the background zooms in while the subject keeps its size.
+    start/dur = the whole move (it may span shots). Without the cut-out model it's a plain push-in."""
+    from PIL import Image as _I
+    probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+                            "-of", "csv=p=0", str(seg)], capture_output=True, text=True).stdout.strip().split(",")
+    W, H = int(probe[0]), int(probe[1])
+    step = W * H * 3
+    seg_model = Segmenter.get()
+    dec = subprocess.Popen(["ffmpeg", "-v", "error", "-i", str(seg), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
+                            "-r", str(FPS), "-i", "-", "-i", str(seg), "-map", "0:v", "-map", "1:a?",
+                            *encode.segment_args(), "-pix_fmt", "yuv420p", "-c:a", "copy", str(out)],
+                           stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    procs.track(dec)
+    procs.track(enc)
+    k, prev = 0, None
+    try:
+        while True:
+            raw = dec.stdout.read(step)
+            if len(raw) < step:
+                break
+            t = k / FPS
+            if a <= t < b:
+                frame = np.frombuffer(raw, np.uint8).reshape(H, W, 3)
+                p = min(max((t - start) / max(dur, 0.1), 0.0), 1.0)
+                e = p * p * (3 - 2 * p)
+                back = min(1.0, (dur - (t - start)) / max(0.15 * dur, 0.05))   # ease back at the very end
+                z = 1 + 0.35 * strength * e * max(back, 0) ** 2
+                cw, ch = W / z, H / z
+                box = ((W - cw) / 2, (H - ch) / 2, (W + cw) / 2, (H + ch) / 2)
+                bg = np.asarray(_I.fromarray(frame).resize((W, H), _I.BILINEAR, box=box), dtype=np.float32)
+                if seg_model is not None:
+                    if k % 2 == 0 or prev is None:
+                        m = _soften(seg_model.mask(frame))
+                        prev = m if prev is None else 0.6 * m + 0.4 * prev
+                    # hide the bigger copy of the subject in the zoomed background under a heavy blur
+                    mz = np.asarray(_I.fromarray((prev * 255).astype(np.uint8)).resize((W, H), _I.BILINEAR, box=box),
+                                    dtype=np.float32)[..., None] / 255
+                    small = _I.fromarray(bg.astype(np.uint8)).resize((W // 8, H // 8), _I.BILINEAR)
+                    soft = np.asarray(small.filter(ImageFilter.GaussianBlur(6)).resize((W, H), _I.BILINEAR),
+                                      dtype=np.float32)
+                    bg = soft * mz + bg * (1 - mz)
+                    a_ = prev[..., None]
+                    frame = frame.astype(np.float32) * a_ + bg * (1 - a_)
+                else:
+                    frame = bg
+                raw = np.ascontiguousarray(frame.astype(np.uint8)).tobytes()
+            enc.stdin.write(raw)
+            k += 1
+        enc.stdin.close()
+        code = enc.wait()
+        dec.wait()
+    finally:
+        procs.untrack(dec)
+        procs.untrack(enc)
+    if code != 0:
+        raise RuntimeError("dolly zoom failed: " + enc.stderr.read().decode()[-400:])

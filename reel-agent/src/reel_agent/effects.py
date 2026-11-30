@@ -98,20 +98,26 @@ def _ease_window(ramp: float, d: float) -> str:
     return f"(st(0,clip(min(t/{r:.3f},({d:.3f}-t)/{r:.3f}),0,1))*ld(0)*(3-2*ld(0)))"
 
 
-def _zoom_rotate(W: int, H: int, zoom: str, angle: str, fps: int = 30) -> str:
+def _ss(x: str) -> str:
+    """Smoothstep of an expression already clipped to 0..1."""
+    return f"(({x})*({x})*(3-2*({x})))"
+
+
+def _zoom_rotate(W: int, H: int, zoom: str, angle: str, fps: int = 30, dx: str = "0", dy: str = "0") -> str:
     """Zoom (>=1) and rotate around the centre, always filling the frame (no black corners).
 
     Done with one `perspective` filter so the frame size never changes: newer ffmpeg builds
     refuse filters (like scale with eval=frame) that change the size from frame to frame."""
     T = f"(in/{fps})"
-    zoom, angle = re.sub(r"\bt\b", T, zoom), re.sub(r"\bt\b", T, angle)  # local time -> frame count
+    zoom, angle, dx, dy = (re.sub(r"\bt\b", T, e) for e in (zoom, angle, dx, dy))  # local time -> frames
     r = max(W, H) / min(W, H)
     z = f"max({zoom},abs(cos({angle}))+{r:.4f}*abs(sin({angle})))" if angle != "0" else zoom
     cx, cy = W / 2, H / 2
+    ox, oy = (f"{cx:.1f}+({dx})*{W}", f"{cy:.1f}+({dy})*{H}") if (dx, dy) != ("0", "0") else (f"{cx:.1f}", f"{cy:.1f}")
     pts = []
-    for dx, dy in ((-cx, -cy), (cx, -cy), (-cx, cy), (cx, cy)):
-        pts.append(f"{cx:.1f}+({dx:.1f}*cos({angle})-({dy:.1f})*sin({angle}))/({z})")
-        pts.append(f"{cy:.1f}+({dx:.1f}*sin({angle})+({dy:.1f})*cos({angle}))/({z})")
+    for ux, uy in ((-cx, -cy), (cx, -cy), (-cx, cy), (cx, cy)):
+        pts.append(f"{ox}+({ux:.1f}*cos({angle})-({uy:.1f})*sin({angle}))/({z})")
+        pts.append(f"{oy}+({ux:.1f}*sin({angle})+({uy:.1f})*cos({angle}))/({z})")
     names = ("x0", "y0", "x1", "y1", "x2", "y2", "x3", "y3")
     return "perspective=" + ":".join(f"{n}='{e}'" for n, e in zip(names, pts)) + ":interpolation=linear:eval=frame"
 
@@ -154,6 +160,47 @@ def move_filter(move: dict, size: tuple[int, int]) -> str:
                 f"crop={W}:{H}:x='{o}*gt(sin(t*71),0.6)':y=0,scale={W}:{H}")
     if kind == "bw":
         return "hue=s=0,eq=contrast=1.12"
+
+    p = f"clip(t/{d:.3f},0,1)"
+    e = _ss(p)                                   # 0 -> 1 across the move, eased
+    if kind in ("pan_left", "pan_right", "tilt_up", "tilt_down"):
+        # zoom in a little so there is room to move, then glide across that room
+        z = f"(1+{0.2 * s:.3f}*{_ease_window(0.4, d)})"
+        room = f"((1-1/{z})/2*0.95)"
+        sign = 1 if kind in ("pan_right", "tilt_down") else -1
+        off = f"({sign}*{room}*(2*{e}-1))"
+        if kind.startswith("pan"):
+            return _zoom_rotate(W, H, z, "0", dx=off)
+        return _zoom_rotate(W, H, z, "0", dy=off)
+    if kind in ("crane_up", "crane_down"):
+        # rise (or sink) while easing out of a zoom: like the camera lifting away
+        z = f"(1+{s:.3f}*{_ease_window(0.4, d)}*(0.28-0.2*{e}))"
+        room = f"((1-1/{z})/2*0.95)"
+        sign = -1 if kind == "crane_up" else 1
+        return _zoom_rotate(W, H, z, "0", dy=f"({sign}*{room}*(2*{e}-1))")
+    if kind == "dolly_in":
+        push = _ss(f"clip(t/{0.85 * d:.3f},0,1)")
+        back = _ss(f"clip(({d:.3f}-t)/{0.15 * d:.3f},0,1)")
+        return _zoom_rotate(W, H, f"(1+{0.3 * s:.3f}*{push}*{back})", "0")
+    if kind == "dolly_out":
+        start = _ss(f"clip(t/{0.15 * d:.3f},0,1)")
+        pull = _ss(f"clip((t-{0.15 * d:.3f})/{0.85 * d:.3f},0,1)")
+        return _zoom_rotate(W, H, f"(1+{0.3 * s:.3f}*{start}*(1-{pull}))", "0")
+    if kind == "rotate_180":
+        # turn upside down, hold, then carry on round to upright (no snap back)
+        a1 = _ss(f"clip(t/{0.4 * d:.3f},0,1)")
+        a2 = _ss(f"clip((t-{0.6 * d:.3f})/{0.4 * d:.3f},0,1)")
+        return _zoom_rotate(W, H, "1", f"(PI*({a1}+{a2}))")
+    if kind == "reveal":
+        return (_zoom_rotate(W, H, f"(1+{0.35 * s:.3f}*(1-{e}))", "0")
+                + f",fade=in:st=0:d={max(0.2, 0.6 * d):.3f}")
+    if kind == "stutter":
+        return f"fps={max(4, round(8 / s))}"
+    if kind == "trail":
+        n = max(3, min(12, round(6 * s)))
+        return f"tmix=frames={n}:weights='{' '.join(str(i + 1) for i in range(n))}'"
+    if kind in ("freeze", "vertigo"):
+        return "null"                            # handled in moves_graph / per shot
     raise ValueError(kind)
 
 
@@ -185,6 +232,12 @@ def moves_graph(label_in: str, label_out: str, moves: list[dict], size, montage_
     n = len(pieces)
     parts = [f"{label_in}split={n}" + "".join(f"[mv{i}]" for i in range(n))]
     for i, (a, b, m) in enumerate(pieces):
+        if m and m["move"] == "freeze":
+            # hold the first frame of the window for the whole window (the timing stays the same)
+            chain = (f"[mv{i}]trim=start={a:.4f}:end={a + 1.5 / fps:.4f},setpts=PTS-STARTPTS,"
+                     f"trim=end_frame=1,tpad=stop_mode=clone:stop_duration={b - a:.4f},trim=end={b - a:.4f}")
+            parts.append(f"{chain},setsar=1,fps={fps},settb=1/{fps}[mp{i}]")
+            continue
         trim = f"trim=start={a:.4f}" + (f":end={b:.4f}" if b is not None else "")
         chain = f"[mv{i}]{trim},setpts=PTS-STARTPTS"
         if m:

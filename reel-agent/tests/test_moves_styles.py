@@ -167,3 +167,72 @@ def test_render_4k(media_dir, tmp_path):
                            "stream=width,height,profile", "-of", "csv=p=0", str(out)],
                           capture_output=True, text=True).stdout.strip()
     assert info.startswith("2160,3840") or info.endswith("2160,3840"), info
+
+
+# ---------------------------------------------------------------- round 1: camera moves + speed
+@pytest.mark.parametrize("text,move", [
+    ("pan left at 3s", "pan_left"), ("truck right at 2s", "pan_right"), ("tilt up at 5s", "tilt_up"),
+    ("pedestal down at 5s", "tilt_down"), ("crane up at 4s", "crane_up"), ("dolly zoom at 6s", "vertigo"),
+    ("crash zoom at 2s", "punch"), ("freeze frame at 10s", "freeze"), ("push in at 3s", "dolly_in"),
+    ("pull out at 5s", "dolly_out"), ("reveal at 0s", "reveal"), ("stutter at 7s", "stutter"),
+    ("motion trail at 9s", "trail"), ("rotate 180 at 3s", "rotate_180"), ("tilt at 5s", "tilt_right"),
+])
+def test_new_move_words(text, move):
+    assert simple_fields(text)["moves"][0]["move"] == move
+
+
+def test_speed_words():
+    assert simple_fields("speed ramp")["speed_ramp"] == "fast_slow_fast"
+    f = simple_fields("ramp to slow motion")
+    assert f["speed_ramp"] == "fast_slow" and "speed" not in f
+    assert simple_fields("timelapse")["speed"] == 6.0 and simple_fields("hyperlapse")["speed"] == 8.0
+    f = simple_fields("super slow motion")
+    assert f["speed"] == 0.25 and f["interpolate"] is True
+
+
+def test_ramp_timing_maps_source_to_output():
+    from reel_agent.render import ramp_timing
+    expr, used = ramp_timing("fast_slow_fast", 3.0, 1.0)
+    assert 2.0 < used < 6.0 and expr.count("if(") == 15
+
+
+def test_render_new_moves(media_dir, tmp_path, monkeypatch):
+    monkeypatch.setattr(backgrounds.Segmenter, "get", classmethod(lambda cls: FakeSegmenter()))
+    seq = [("pan_left", 0.3), ("tilt_up", 1.5), ("crane_up", 2.7), ("dolly_in", 3.9), ("dolly_out", 5.1),
+           ("rotate_180", 6.3), ("reveal", 7.5), ("freeze", 8.3), ("stutter", 9.0), ("trail", 9.7),
+           ("vertigo", 10.4)]
+    plan = EditPlan(duration=12, end_card=False, drop_blurry=False, transition="cut",
+                    moves=[{"move": m, "at": t, "duration": 1.0} for m, t in seq])
+    plain = EditPlan.from_dict({**plan.to_dict(), "moves": []})
+    assets = [a for a in find_media(media_dir) if a.name in ("02_unbox.mp4", "05_lifestyle.mp4", "01_front.jpg")]
+    out = render(prepare_timeline(assets, plan), plan, tmp_path / "m.mp4")
+    ref = render(prepare_timeline(assets, plain), plain, tmp_path / "r.mp4")
+    assert abs(duration(out) - duration(ref)) < 0.1
+    for name, t in (("pan_left", 0.3), ("rotate_180", 6.3), ("vertigo", 10.4)):
+        assert np.abs(frame_at(out, t + 0.5) - frame_at(ref, t + 0.5)).mean() > 5, name
+    # freeze: the frame stays the same through the window
+    assert np.abs(frame_at(out, 8.6) - frame_at(out, 9.2)).mean() < 2   # reveal runs until 8.5
+
+
+def test_render_speed_ramp_and_smooth_slowmo(media_dir, tmp_path):
+    clip = [a for a in find_media(media_dir) if a.name == "02_unbox.mp4"]
+    for plan in (EditPlan(duration=5, end_card=False, continuous=False, speed_ramp="fast_slow_fast"),
+                 EditPlan(duration=3, end_card=False, continuous=False, speed=0.5, interpolate=True),
+                 EditPlan(duration=5, end_card=False, continuous=False, speed=6)):
+        out = render(prepare_timeline(clip, plan), plan, tmp_path / f"s{plan.speed}.mp4")
+        # a 4 s clip at 6x (timelapse) only lasts ~0.7 s
+        assert duration(out) > (0.5 if plan.speed > 1 else 2)
+
+
+@pytest.mark.parametrize("kind", [k for k in MOVES if k not in ("freeze", "vertigo")])
+def test_each_move_changes_the_picture(kind, tmp_path):
+    """Run each move's filter on detailed footage: the middle of the move must differ from the source."""
+    src = tmp_path / "src.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=540x960:rate=30", "-t", "1",
+                    "-pix_fmt", "yuv420p", str(src)], check=True)
+    f = move_filter({"move": kind, "duration": 1.0, "strength": 1.0}, (540, 960))
+    out = tmp_path / "out.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-vf", f + ",format=yuv420p", str(out)], check=True)
+    a, b = frame_at(src, 0.45, (540, 960)), frame_at(out, 0.45, (540, 960))
+    # trails only change the moving parts of the picture
+    assert a.shape == b.shape and np.abs(a - b).mean() > (1.5 if kind == "trail" else 4), kind

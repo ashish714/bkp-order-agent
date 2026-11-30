@@ -77,6 +77,10 @@ def describe_extras(plan: EditPlan, tl: "Timeline") -> str:
         bits.append(f"text={plan.text_animation}")
     if any(v != 1.0 for v in plan.clip_speeds.values()) or plan.speed != 1.0:
         bits.append("speed")
+    if plan.speed_ramp or plan.ramp_files:
+        bits.append("speed-ramp")
+    if plan.interpolate:
+        bits.append("smooth-slowmo(slow)")
     if plan.reverse_files or plan.mirror_files:
         bits.append("reverse/mirror")
     return " ".join(bits)
@@ -277,20 +281,57 @@ def _crop_expr(shot: Shot, W: int, H: int) -> str:
     return f"scale={zw}:{zh}:force_original_aspect_ratio=increase,crop={W}:{H}:x='{x}':y='{y}'"
 
 
+# speed ramps: (point along the shot 0..1, speed multiplier); sampled smoothly in between
+RAMP_CURVES = {
+    "fast_slow_fast": [(0.0, 2.2), (0.3, 2.2), (0.42, 0.3), (0.62, 0.3), (0.74, 2.2), (1.0, 2.2)],
+    "fast_slow": [(0.0, 2.2), (0.35, 2.2), (0.55, 0.3), (1.0, 0.3)],
+    "slow_fast": [(0.0, 0.3), (0.4, 0.3), (0.6, 2.2), (1.0, 2.2)],
+}
+
+
+def ramp_timing(curve: str, length: float, base: float, steps: int = 16) -> tuple[str, float]:
+    """setpts expression mapping source time to output time, and the source seconds used."""
+    pts = RAMP_CURVES[curve]
+    us = [(i + 0.5) / steps for i in range(steps)]
+    speeds = [base * float(np.interp(u, [p[0] for p in pts], [p[1] for p in pts])) for u in us]
+    seg_out = length / steps
+    src_edges, out_edges = [0.0], [0.0]
+    for v in speeds:
+        src_edges.append(src_edges[-1] + seg_out * v)
+        out_edges.append(out_edges[-1] + seg_out)
+    expr = f"{out_edges[-2]:.4f}+(S-{src_edges[-2]:.4f})/{speeds[-1]:.4f}"
+    for i in range(steps - 2, -1, -1):
+        expr = (f"if(lt(S,{src_edges[i + 1]:.4f}),{out_edges[i]:.4f}+(S-{src_edges[i]:.4f})/{speeds[i]:.4f},"
+                f"{expr})")
+    return expr.replace("S", "(T-STARTT)"), src_edges[-1]
+
+
 def _video_segment(shot: Shot, plan: EditPlan, out: Path, own_audio: bool = True) -> bool:
     """Returns True if the segment carries the clip's own audio."""
     W, H = plan.size
     n = _frames(shot.length)
     speed = shot.speed
+    # speed ramps change timing inside the shot, so not with smart cuts (one clip in real time)
+    ramp = plan.ramp_for(shot.asset.name) if own_audio else ""
     src_len = shot.length * speed + 0.15
     pre = []
     if shot.asset.name in plan.reverse_files:
         pre.append("reverse")
     if shot.asset.name in plan.mirror_files:
         pre.append("hflip")
-    pre.append(f"setpts=PTS/{speed}")
+    if ramp:
+        expr, used = ramp_timing(ramp, shot.length, speed)
+        src_len = used + 0.15
+        pre.append(f"setpts='({expr})/TB'")
+    else:
+        pre.append(f"setpts=PTS/{speed}")
     pre = ",".join(pre)
-    tail = f"fps={FPS},{look_and_adjust(plan)},setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=2"
+    smooth = ""
+    if plan.interpolate and (speed < 0.95 or ramp):
+        # optical-flow in-between frames so slow motion is smooth instead of repeated frames
+        smooth = f"minterpolate=fps={FPS}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,"
+    tail = (f"{smooth}fps={FPS},{look_and_adjust(plan)},setsar=1,format=yuv420p,"
+            f"tpad=stop_mode=clone:stop_duration=2")
     if plan.fit == "blur":
         fc = (f"[0:v]{pre},split[a][b];"
               f"[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},gblur=sigma=30,eq=brightness=-0.12[bg];"
@@ -298,7 +339,7 @@ def _video_segment(shot: Shot, plan: EditPlan, out: Path, own_audio: bool = True
               f"[bg][fg]overlay=(W-w)/2:(H-h)/2,{tail}[v]")
     else:
         fc = f"[0:v]{pre},{_crop_expr(shot, W, H)},{tail}[v]"
-    keep = own_audio and plan.keep_audio and _has_audio(shot.asset.path)
+    keep = own_audio and plan.keep_audio and not ramp and _has_audio(shot.asset.path)
     cmd = ["ffmpeg", "-v", "error", "-y", "-ss", f"{shot.start:.3f}", "-t", f"{src_len:.3f}",
            "-i", str(shot.asset.path), "-filter_complex", fc, "-map", "[v]", "-frames:v", str(n)]
     if keep:
@@ -397,6 +438,16 @@ def render(shots: list[Shot] | Timeline, plan: EditPlan, out_path: str | Path, m
                 has = False
             else:
                 has = _video_segment(shot, plan, seg, own_audio=not tl.continuous)
+            for mv in plan.moves:
+                if mv["move"] != "vertigo":
+                    continue
+                a = max(mv["at"], tl.starts[i]) - tl.starts[i]
+                b = min(mv["at"] + mv["duration"], tl.starts[i] + shot.length) - tl.starts[i]
+                if b - a > 0.2:
+                    from .backgrounds import apply_vertigo
+                    vz = tmp / f"seg_{i:03d}_vz.mp4"
+                    apply_vertigo(seg, a, b, mv["at"] - tl.starts[i], mv["duration"], mv["strength"], vz)
+                    seg = vz
             if comp is not None:
                 from .backgrounds import apply_background
                 styled = tmp / f"seg_{i:03d}_bg.mp4"

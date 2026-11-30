@@ -67,8 +67,14 @@ set keep_audio=true to keep it under uploaded music. continuous=true forces this
 - Filters (look), adjustments (brightness, contrast, saturation, warmth), effects (vignette, \
 grain, letterbox, shake, retro, glow, sharpen, pulse_on_beat, flash_on_beat).
 - Blur-fill canvas (fit=blur) so nothing gets cropped.
-- Camera moves at a moment (moves): shake, tilt_left, tilt_right, swing, zoom_in, zoom_out, punch, \
-spin, flash, blur, glitch, bw. "Shake the video at 12 seconds" -> moves [{move: shake, at: 12}]. \
+- Camera moves at a moment (moves): shake (handheld), tilt_left, tilt_right (dutch), swing, zoom_in, \
+zoom_out, punch (snap/crash zoom), spin (360), rotate_180, pan_left/right (truck), tilt_up/down \
+(pedestal), crane_up/down, dolly_in/out (push in / pull out), reveal, vertigo (dolly zoom), \
+freeze (freeze frame), stutter, trail (motion trail / frame blending), flash, blur, glitch, bw. \
+These are done by moving within the filmed frame; real tracking, orbit or drone shots need filming.
+- Speed: speed (0.25-10: slow motion, fast forward 2, timelapse 6, hyperlapse 8), speed_ramp or \
+ramp_files for speed ramps (fast_slow_fast, fast_slow = ramp to slow, slow_fast), interpolate=true \
+for smooth optical-flow slow motion (much slower render). "Shake the video at 12 seconds" -> moves [{move: shake, at: 12}]. \
 "Tilt at 5 s" -> tilt_right. Send the whole list; add to the moves already in the plan.
 - Styles (style): put the people / product from the raw footage in a themed world: sunset_city \
 (GTA-style open-world game: sunset, palms, skyline; use it for "GTA", "GTA 6", "Vice City"), \

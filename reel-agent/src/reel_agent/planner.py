@@ -31,16 +31,30 @@ def simple_plan(prompt: str) -> EditPlan:
 
 
 # Camera moves people ask for at a moment: "shake the video at 12 seconds", "tilt left at 5s for 2 sec".
-MOVE_WORDS = [
+MOVE_WORDS = [  # most specific first: an earlier match claims its words
+    ("vertigo", r"dolly[- ]?zoom|vertigo(?: effect| shot)?"),
+    ("punch", r"\b(?:crash|snap|whip)[- ]?zoom|\bpunch(?:[- ]?in)?\b|\bzoom pop\b|\bpop zoom\b|\bbounce\b"),
+    ("tilt_up", r"\btilt(?:s|ed|ing)?\s+(?:it\s+|the\s+\w+\s+)?up(?:wards?)?\b|\bpedestal\s+up\b"),
+    ("tilt_down", r"\btilt(?:s|ed|ing)?\s+(?:it\s+|the\s+\w+\s+)?down(?:wards?)?\b|\bpedestal\s+down\b"),
     ("tilt_left", r"\btilt(?:s|ed|ing)?\b(?:\s+(?:it|the\s+\w+))?\s+(?:to\s+(?:the\s+)?)?left"),
     ("tilt_right", r"\btilt(?:s|ed|ing)?\b(?:\s+(?:it|the\s+\w+))?\s+(?:to\s+(?:the\s+)?)?right"),
-    ("tilt_right", r"\btilt(?:s|ed|ing)?\b|\bdutch angle"),
+    ("tilt_right", r"\btilt(?:s|ed|ing)?\b|\bdutch(?:[- ]angle)?\b"),
+    ("pan_left", r"\b(?:pan|truck)(?:s|ned|ning|ing)?\s+(?:the\s+\w+\s+)?(?:to\s+(?:the\s+)?)?left"),
+    ("pan_right", r"\b(?:pan|truck)(?:s|ned|ning|ing)?\b(?:\s+(?:the\s+\w+\s+)?(?:to\s+(?:the\s+)?)?right)?"),
+    ("crane_down", r"\b(?:crane|jib)(?:\s+shot)?\s+down\b"),
+    ("crane_up", r"\b(?:crane|jib)(?:\s+(?:shot|up))?\b"),
+    ("dolly_out", r"\bdolly\s+out\b|\bpull(?:s|ing)? (?:back|out)\b"),
+    ("dolly_in", r"\bdolly(?:\s+in)?\b|\bpush(?:es|ing)? in\b"),
+    ("rotate_180", r"\b180\b|half (?:turn|rotation)|upside[- ]down"),
+    ("reveal", r"\breveal(?: shot)?\b"),
+    ("freeze", r"\bfreeze(?:[- ]frame)?\b"),
+    ("stutter", r"\bstutter(?:ing)?\b|\bchoppy\b|stop[- ]motion"),
+    ("trail", r"motion trails?|frame blend(?:ing)?|\btrails?\b|echo effect|\bghosting\b"),
     ("swing", r"\bswing(?:s|ing)?\b|\bwobble\b|\brock(?:ing)? (?:the |it)"),
-    ("zoom_in", r"\bzoom(?:s|ing)?\s*in(?:to)?\b|\bpush(?:es|ing)? in\b|\bzoom(?:s|ing)?\b(?!\s*out)"),
-    ("zoom_out", r"\bzoom(?:s|ing)?\s*out\b|\bpull(?:s|ing)? (?:back|out)\b"),
-    ("punch", r"\bpunch(?:[- ]?in)?\b|\bzoom pop\b|\bpop zoom\b|\bbounce\b"),
+    ("zoom_out", r"\bzoom(?:s|ing)?\s*out\b"),
+    ("zoom_in", r"\bzoom(?:s|ing)?\s*in(?:to)?\b|\bzoom(?:s|ing)?\b(?!\s*out)"),
     ("spin", r"\b(?:spin|rotate|turn)(?:s|ning|ing)?\s+(?:it|the\s+(?:video|camera|clip|shot|screen|frame))|\b360\b"),
-    ("shake", r"\bshak(?:e|es|ing|y)\b|\bcamera shake\b|\bjitter\b"),
+    ("shake", r"\bshak(?:e|es|ing|y)\b|\bcamera shake\b|\bjitter\b|\bhandheld\b"),
     ("flash", r"\bflash(?:es)?\b(?!\s+(?:transition|on))"),
     ("blur", r"\bblur(?:s|ry)?\b(?!\s*(?:transition|background|bg|fill))"),
     ("glitch", r"\bglitch(?:es|y)?\s+(?:it|the\s+(?:video|screen|frame)|effect)|\brgb split\b"),
@@ -181,8 +195,29 @@ def simple_fields(prompt: str) -> dict:
     elif re.search(r"\bslow\b|calm|relaxed|elegant|luxury|soft", p):
         plan["pace"] = "slow"
 
-    if re.search(r"slow[- ]?mo|slow motion", p):
+    if re.search(r"super[- ]?slow|ultra[- ]?slow", p):
+        plan["speed"], plan["interpolate"] = 0.25, True
+    elif re.search(r"slow[- ]?mo|slow motion", p):
         plan["speed"] = 0.5
+    if re.search(r"smooth slow|optical flow|frame interpolation|interpolat", p):
+        plan["interpolate"] = True
+        plan.setdefault("speed", 0.5)
+    if re.search(r"hyper ?lapse", p):
+        plan["speed"] = 8.0
+    elif re.search(r"time ?lapse", p):
+        plan["speed"] = 6.0
+    elif re.search(r"fast[- ]forward|speed up the (?:video|clips?)", p):
+        plan["speed"] = 2.0
+    if re.search(r"ramp(?:ing)? to slow|ramp into slow", p):
+        plan["speed_ramp"] = "fast_slow"
+    elif re.search(r"ramp(?:ing)? to fast|ramp(?:ing)? up", p):
+        plan["speed_ramp"] = "slow_fast"
+    elif re.search(r"speed[- ]?ramp|ramp(?:ed)? speed|velocity edit", p):
+        plan["speed_ramp"] = "fast_slow_fast"
+    if re.search(r"no speed ramp|remove (?:the )?(?:speed )?ramp", p):
+        plan["speed_ramp"] = ""
+    if plan.get("speed_ramp") and re.search(r"ramp(?:ing)? (?:to|into) slow", p) and plan.get("speed") == 0.5:
+        del plan["speed"]                         # the ramp itself does the slow motion
     if re.search(r"hard cuts?|no transitions?|jump cuts?", p):
         plan["transition"] = "cut"
     elif re.search(r"slide|swipe", p):
@@ -272,7 +307,7 @@ def simple_fields(prompt: str) -> dict:
 
     effect_words = {
         "vignette": r"vignette", "grain": r"\bgrain|grainy|film grain", "letterbox": r"letterbox|black bars|cinema bars",
-        "shake": r"camera shake|shaky effect|shake effect", "retro": r"\bvhs\b|retro|glitchy look",
+        "shake": r"camera shake|shaky effect|shake effect|handheld (?:look|feel|effect)", "retro": r"\bvhs\b|retro|glitchy look",
         "glow": r"\bglow(ing)? effect|dreamy|soft glow", "sharpen": r"sharpen|sharper",
         "pulse_on_beat": r"pulse|zoom on (the )?beat|bounce on (the )?beat",
         "flash_on_beat": r"flash on (the )?beat|beat flash|strobe",
@@ -338,7 +373,15 @@ PLAN_SCHEMA = {
                                 "cut": {"type": "integer"}, "at": {"type": "number"}, "transition": _TRANSITION_ENUM},
                                 "required": ["transition"]}},
         "pace": {"type": "string", "enum": list(PACES)},
-        "speed": {"type": "number", "description": "Speed for all video clips: 1 normal, 0.5 slow motion, 2 fast."},
+        "speed": {"type": "number", "description": "Speed for all video clips: 1 normal, 0.5 slow motion, 0.25 super slow (with interpolate), 2 fast forward, 6 timelapse, 8 hyperlapse (max 10)."},
+        "speed_ramp": {"type": "string", "enum": ["", "fast_slow_fast", "fast_slow", "slow_fast"], "description":
+                       "Speed ramp inside every video clip: fast_slow_fast (classic ramp), fast_slow (ramp to slow "
+                       "motion), slow_fast (ramp to fast). '' = off."},
+        "ramp_files": {"type": "object", "additionalProperties": {"type": "string",
+                       "enum": ["fast_slow_fast", "fast_slow", "slow_fast"]},
+                       "description": "Speed ramp for single clips, e.g. {\"44.mov\": \"fast_slow\"}."},
+        "interpolate": {"type": "boolean", "description":
+                        "Smooth (optical-flow) slow motion: makes in-between frames. Much slower to render."},
         "beat_sync": {"type": "boolean", "description": "Land every cut on the music's beat. Needs a music file."},
         "continuous": {"type": ["boolean", "null"], "description":
                        "Smart cuts: one clip plays in real time and cuts switch between wide / medium / "
@@ -354,8 +397,12 @@ PLAN_SCHEMA = {
         "moves": {"type": "array", "description":
                   "Camera moves at a moment (send the complete list; [] removes all). 'Shake the video at 12 "
                   "seconds' -> {move: shake, at: 12}. tilt = tilt_right. Default durations: shake 0.8, tilt 1.2, "
-                  "swing 1.4, zoom_in 1.2 (zooms in, holds, eases back), zoom_out 1.0, punch 0.4, spin 0.8, "
-                  "flash 0.35, blur 0.8, glitch 0.5, bw 1.5. strength 0.2-2.5 (1 = normal).",
+                  "swing 1.4, zoom_in 1.2 (zooms in, holds, eases back), zoom_out 1.0, punch 0.4 (snap/crash zoom), "
+                  "spin 0.8, flash 0.35, blur 0.8, glitch 0.5, bw 1.5, pan_left/pan_right 2 (also truck), "
+                  "tilt_up/tilt_down 2 (camera tilt, also pedestal; plain 'tilt' = tilt_right rotation), "
+                  "crane_up/crane_down 2.5, dolly_in 3 (slow push), dolly_out 2.5, rotate_180 1.5, reveal 1.2 "
+                  "(fade + zoom out), vertigo 2.5 (dolly zoom), freeze 1 (freeze frame), stutter 1, trail 1.5 "
+                  "(motion trail / frame blending). strength 0.2-2.5 (1 = normal).",
                   "items": {"type": "object", "properties": {
                       "move": {"type": "string", "enum": list(MOVES)}, "at": {"type": "number"},
                       "duration": {"type": "number"}, "strength": {"type": "number"}},

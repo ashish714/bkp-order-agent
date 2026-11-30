@@ -47,11 +47,21 @@ EFFECTS = ("vignette", "grain", "letterbox", "shake", "retro", "glow", "sharpen"
 MOVES = {
     "shake": 0.8, "tilt_left": 1.2, "tilt_right": 1.2, "swing": 1.4, "zoom_in": 1.2, "zoom_out": 1.0,
     "punch": 0.4, "spin": 0.8, "flash": 0.35, "blur": 0.8, "glitch": 0.5, "bw": 1.5,
+    "pan_left": 2.0, "pan_right": 2.0, "tilt_up": 2.0, "tilt_down": 2.0, "crane_up": 2.5, "crane_down": 2.5,
+    "dolly_in": 3.0, "dolly_out": 2.5, "rotate_180": 1.5, "reveal": 1.2, "vertigo": 2.5,
+    "freeze": 1.0, "stutter": 1.0, "trail": 1.5,
 }
 MOVE_ALIASES = {"tilt": "tilt_right", "rotate": "tilt_right", "dutch": "tilt_right", "camera_shake": "shake",
                 "zoom": "zoom_in", "zoom_pop": "punch", "pop": "punch", "bounce": "punch",
                 "white_flash": "flash", "black_and_white": "bw", "grayscale": "bw", "rock": "swing",
-                "wobble": "swing", "rgb_split": "glitch", "spin_360": "spin"}
+                "wobble": "swing", "rgb_split": "glitch", "spin_360": "spin",
+                "pan": "pan_right", "truck_left": "pan_left", "truck_right": "pan_right",
+                "pedestal_up": "tilt_up", "pedestal_down": "tilt_down", "crane": "crane_up", "jib": "crane_up",
+                "dolly": "dolly_in", "push_in": "dolly_in", "pull_out": "dolly_out", "crash_zoom": "punch",
+                "snap_zoom": "punch", "whip_zoom": "punch", "handheld": "shake", "dutch_angle": "tilt_right",
+                "flip_180": "rotate_180", "upside_down": "rotate_180", "freeze_frame": "freeze",
+                "dolly_zoom": "vertigo", "motion_trail": "trail", "frame_blending": "trail", "echo": "trail",
+                "choppy": "stutter", "rotation_reveal": "reveal"}
 
 # Styles: a themed background behind the people / product in the raw footage, plus the matching
 # look, effects, text and transitions. Background replacement needs onnxruntime (see backgrounds.py).
@@ -100,6 +110,16 @@ def norm_move(name: str) -> str | None:
     return n if n in MOVES else None
 
 
+RAMPS = ("fast_slow_fast", "fast_slow", "slow_fast")
+
+
+def norm_ramp(name) -> str:
+    n = str(name or "").strip().lower().replace("-", "_").replace(" ", "_")
+    n = {"ramp": "fast_slow_fast", "speed_ramp": "fast_slow_fast", "ramp_to_slow": "fast_slow",
+         "ramp_to_fast": "slow_fast", "true": "fast_slow_fast"}.get(n, n)
+    return n if n in RAMPS else ""
+
+
 def norm_style(name: str) -> str:
     n = str(name or "").strip().lower().replace("-", "_").replace(" ", "_")
     n = STYLE_ALIASES.get(n, n)
@@ -121,7 +141,10 @@ class EditPlan:
     transition_duration: float = 0.5
     cut_transitions: list[dict] = field(default_factory=list)  # [{"cut": 3, "transition": "spin"}]
     pace: str = "medium"
-    speed: float = 1.0              # <1 = slow motion for every video clip
+    speed: float = 1.0              # <1 = slow motion for every video clip, up to 10 = timelapse
+    speed_ramp: str = ""            # every video clip: fast_slow_fast, fast_slow (ramp to slow), slow_fast
+    ramp_files: dict[str, str] = field(default_factory=dict)  # per clip: {"44.mov": "fast_slow_fast"}
+    interpolate: bool = False       # smooth slow motion: make the in-between frames (optical flow, slow)
     beat_sync: bool = False         # land cuts on the music's beats
     continuous: bool | None = None  # one clip in real time with smart framing cuts (None = auto for a single clip)
 
@@ -175,7 +198,10 @@ class EditPlan:
         self.pace = self.pace if self.pace in PACES else "medium"
         self.duration = float(min(max(_num(self.duration, 15), 5.0), 90.0))
         self.transition_duration = float(min(max(_num(self.transition_duration, 0.5), 0.2), 1.2))
-        self.speed = float(min(max(_num(self.speed, 1), 0.25), 3.0))
+        self.speed = float(min(max(_num(self.speed, 1), 0.25), 10.0))
+        self.speed_ramp = norm_ramp(self.speed_ramp)
+        self.ramp_files = {str(k): norm_ramp(v) or "fast_slow_fast" for k, v in (self.ramp_files or {}).items()}
+        self.interpolate = bool(self.interpolate)
         for k in ("brightness", "contrast", "saturation", "warmth"):
             setattr(self, k, float(min(max(_num(getattr(self, k), 0), -1.0), 1.0)))
         self.music_volume = float(min(max(_num(self.music_volume, 0.8), 0.0), 1.0))
@@ -225,7 +251,7 @@ class EditPlan:
             cuts.append(item)
         self.cut_transitions = cuts
 
-        self.clip_speeds = {str(k): float(min(max(_num(v, 1), 0.25), 3.0))
+        self.clip_speeds = {str(k): float(min(max(_num(v, 1), 0.25), 10.0))
                             for k, v in (self.clip_speeds or {}).items()}
         self.reverse_files = [str(f) for f in (self.reverse_files or [])]
         self.mirror_files = [str(f) for f in (self.mirror_files or [])]
@@ -266,6 +292,9 @@ class EditPlan:
 
     def speed_for(self, name: str) -> float:
         return self.clip_speeds.get(name, self.speed)
+
+    def ramp_for(self, name: str) -> str:
+        return self.ramp_files.get(name, self.speed_ramp)
 
     def to_dict(self) -> dict:
         return asdict(self)
