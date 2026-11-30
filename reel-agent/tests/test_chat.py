@@ -124,3 +124,40 @@ def test_simple_chat_new_features_merge(media_dir, tmp_path, monkeypatch):
     t3 = chat.send("upbeat, on the beat")
     assert "music" in t3.reply.lower()   # beat sync without music explains itself
     assert "Cuts: #1 at" in chat._state()
+
+
+class FlakyClaude(ScriptedClaude):
+    """Rejects any request whose history has a tool call without its result (like the real API)."""
+    def _create(self, **kw):
+        msgs = kw["messages"]
+        for i, m in enumerate(msgs):
+            if m["role"] != "assistant":
+                continue
+            ids = {b["id"] for b in m["content"] if b.get("type") == "tool_use"}
+            nxt = msgs[i + 1]["content"] if i + 1 < len(msgs) else []
+            answered = {b.get("tool_use_id") for b in nxt if isinstance(b, dict)}
+            if i + 1 < len(msgs) and ids - answered:
+                raise RuntimeError("400 tool_use ids were found without tool_result blocks")
+        if self.replies and self.replies[0] == "boom":
+            self.replies.pop(0)
+            raise RuntimeError("500 overloaded")
+        return super()._create(**kw)
+
+
+def test_claude_follow_ups_keep_working_after_errors(media_dir, tmp_path, monkeypatch):
+    monkeypatch.setattr("reel_agent.chat.render", lambda *a, **k: None)
+    fake = FlakyClaude(
+        [tool("t1", duration=8, look="warm"), tool("t2", title="Hi")],   # two edits in one reply
+        "boom",                                                          # one failed request...
+        [text("Tilted the end."), tool("t3", moves=[{"move": "tilt_right", "at": 20}])],
+        [text("Shook it."), tool("t4", moves=[{"move": "shake", "at": 3}])],
+    )
+    chat = ReelChat(tmp_path / "s", client=fake)
+    load(chat, media_dir, {"01_front.jpg", "03_detail.jpg"})
+    t1 = chat.send("8 sec warm reel")
+    assert t1.error is None and chat.plan.look == "warm" and chat.plan.title == "Hi"
+    t2 = chat.send("tilt for the last 10 seconds")      # first try fails, retried with fresh history
+    assert t2.error is None and chat.plan.moves[0]["move"] == "tilt_right"
+    t3 = chat.send("shake at 3s")
+    assert t3.error is None and chat.plan.moves[0]["move"] == "shake"
+    assert chat.plan.look == "warm"                     # earlier edits are kept

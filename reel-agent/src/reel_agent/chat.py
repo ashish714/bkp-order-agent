@@ -202,41 +202,62 @@ class ReelChat:
         return "\n".join(lines)
 
     def _send_claude(self, message: str) -> Turn:
-        content: list[dict] = []
-        if self.pending_tool_result:
-            content.append(self.pending_tool_result)
-            self.pending_tool_result = None
-        content.append({"type": "text", "text": f"[Current state]\n{self._state()}\n\n[User]\n{message}"})
+        pending = self.pending_tool_result
+        user_text = {"type": "text", "text": f"[Current state]\n{self._state()}\n\n[User]\n{message}"}
+        content = ([pending] if pending else []) + [user_text]
         self.messages.append({"role": "user", "content": content})
-
         try:
-            resp = self.client.messages.create(
-                model=MODEL, max_tokens=2000, system=SYSTEM, tools=[EDIT_TOOL], messages=self.messages,
-            )
-        except Exception as e:  # network / auth problems: keep the session usable
-            self.messages.pop()
-            return Turn("I couldn't reach Claude just now. Check your API key and connection, then try again.",
-                        error=str(e))
+            resp = self._create()
+        except Exception as e:
+            print(f"[reel] Claude request failed: {e.__class__.__name__}: {e}", flush=True)
+            # The conversation history may be what's broken (an unanswered tool call, a cut-off
+            # reply...). The state message carries everything that matters, so start the history
+            # fresh and try once more before giving up.
+            self.messages = [{"role": "user", "content": [user_text]}]
+            try:
+                resp = self._create()
+            except Exception as e2:
+                print(f"[reel] Claude request failed again: {e2.__class__.__name__}: {e2}", flush=True)
+                self.messages = []
+                self.pending_tool_result = None
+                return Turn("I couldn't reach Claude just now (details are in the Terminal). "
+                            "Check your API key and connection, then try again.", error=str(e2))
+        self.pending_tool_result = None
 
         blocks = [b.model_dump() if hasattr(b, "model_dump") else dict(b.__dict__) for b in resp.content]
-        blocks = [{k: v for k, v in b.items() if k in ("type", "text", "id", "name", "input")} for b in blocks]
+        blocks = [{k: v for k, v in b.items() if k in ("type", "text", "id", "name", "input")}
+                  for b in blocks if b.get("type") in ("text", "tool_use")]
+        blocks = [b for b in blocks if b["type"] != "text" or str(b.get("text", "")).strip()]
+        if not blocks:
+            blocks = [{"type": "text", "text": "OK."}]
         self.messages.append({"role": "assistant", "content": blocks})
 
         text = " ".join(b["text"] for b in blocks if b["type"] == "text").strip()
-        tool = next((b for b in blocks if b["type"] == "tool_use"), None)
-        if not tool:
+        tools = [b for b in blocks if b["type"] == "tool_use"]
+        if not tools:
             return Turn(text or "OK.", plan=self.plan.to_dict() if self.plan else None)
 
-        turn = self._apply_and_render(tool["input"] or {})
-        summary = turn.error or f"Rendered {turn.video}: {len(turn.shots)} shots, " \
-                                f"{turn.length}s long."
-        self.pending_tool_result = {"type": "tool_result", "tool_use_id": tool["id"],
-                                    "content": summary, **({"is_error": True} if turn.error else {})}
+        # Usually one edit per reply; if Claude sent several, merge them into one render.
+        changes: dict = {}
+        for t in tools:
+            changes.update(t.get("input") or {})
+        turn = self._apply_and_render(changes)
+        summary = turn.error or f"Rendered {turn.video}: {len(turn.shots)} shots, {turn.length}s long."
+        results = [{"type": "tool_result", "tool_use_id": t["id"], "content": summary,
+                    **({"is_error": True} if turn.error else {})} for t in tools]
+        self.pending_tool_result = results[0] if len(results) == 1 else None
+        if len(results) > 1:  # answer every tool call, or the next request is rejected
+            self.messages.append({"role": "user", "content": results})
+            self.messages.append({"role": "assistant", "content": [{"type": "text", "text": "Done."}]})
         if turn.error:
             turn.reply = (text + " " if text else "") + turn.error
         else:
             turn.reply = (text or "Here's your video.") + turn.reply
         return turn
+
+    def _create(self):
+        return self.client.messages.create(model=MODEL, max_tokens=4000, system=SYSTEM, tools=[EDIT_TOOL],
+                                           messages=self.messages)
 
     def _send_simple(self, message: str) -> Turn:
         m = message.lower()
