@@ -64,8 +64,16 @@ The clip plays in real time for the whole length and cuts switch between wide, m
 close-up framing centred on the people moving, on the beat of its own sound or the uploaded \
 music. Its own sound plays unbroken (voice and music in sync) unless a music file is uploaded; \
 set keep_audio=true to keep it under uploaded music. continuous=true forces this with more files.
-- Filters (look), adjustments (brightness, contrast, saturation, warmth), effects (vignette, \
-grain, letterbox, shake, retro, glow, sharpen, pulse_on_beat, flash_on_beat).
+- Filters (look): natural, warm, cool, moody, vibrant, bw, clean, vintage, film, cinematic, golden, \
+pastel, noir, faded, vivid, teal_orange, bleach_bypass, high_contrast, orange_film, kodak, fuji \
+(film-style looks, not official presets), cool_blue, desaturated. Adjustments (brightness, \
+contrast, saturation, warmth).
+- Effects (whole video): vignette, grain, letterbox, shake, retro (VHS), glow, sharpen, \
+pulse_on_beat, flash_on_beat, light_leak, film_burn, lens_flare, particles, bokeh, smoke, \
+chromatic (aberration), bloom, fisheye, lens_distortion, tilt_shift, cinematic_blur, \
+double_exposure, ghosting, motion_blur.
+- Transitions also: light_leak, rgb_split, motion_blur, speed_ramp, smash_cut. loop=true makes a \
+seamless loop. audio_overlap j/l = J-cut / L-cut (with keep_audio).
 - Blur-fill canvas (fit=blur) so nothing gets cropped.
 - Camera moves at a moment (moves): shake (handheld), tilt_left, tilt_right (dutch), swing, zoom_in, \
 zoom_out, punch (snap/crash zoom), spin (360), rotate_180, pan_left/right (truck), tilt_up/down \

@@ -33,14 +33,23 @@ The main CapCut editing tools, driven by a sentence instead of a timeline.
 - Basic: fade, dissolve, flash (white), fade to black, grayscale fade.
 - Movement: slide, push, wipe, cover and reveal, in any direction; doors, diagonal, squeeze, slice, wind.
 - Camera: zoom, circle open/close, radial, pixelize, blur.
-- CapCut-style (drawn frame by frame): **spin**, **3D flip**, **cube**, **zoom in/out blur**, **whip pan**, **glitch**, **shake**.
+- CapCut-style (drawn frame by frame): **spin**, **3D flip**, **cube**, **zoom in/out blur**, **whip pan**, **glitch**, **shake**,
+  **light leak**, **RGB split**, **motion blur**, **speed ramp**, **smash cut** (hard cut with a flash).
 - One style for every cut, `mixed` for variety, or a **different transition per cut** ("glitch at 8 s, spin at 15 s").
 - **Beat sync:** finds the beat in your music and lands every cut on it.
 
 **Look**
-- **15 filters:** natural, warm, cool, moody, vibrant, clean, black & white, vintage, film, cinematic, golden, pastel, noir, faded, vivid.
+- **Filters:** natural, warm, cool, moody, vibrant, clean, black & white, vintage, film, cinematic, golden, pastel, noir,
+  faded, vivid, teal & orange, bleach bypass, high contrast, orange film, Kodak-style, Fuji-style (my own
+  approximations of those film looks, not official presets), cool blue, desaturated.
 - **Adjust:** brightness, contrast, saturation, warmth.
 - **Effects:** vignette, film grain, letterbox bars, camera shake, retro/VHS, glow, sharpen, **zoom pulse on the beat**, **flash on the beat**.
+- **Light overlays:** light leaks, film burn, lens flare, particles / dust, bokeh, smoke / fog (drawn loops,
+  screen-blended over the video).
+- **Lens and blend effects:** chromatic aberration, bloom, fisheye, lens distortion, tilt-shift (miniature),
+  cinematic blur (soft edges), double exposure (the video over a later moment of itself), ghosting, motion blur.
+- **Seamless loop:** the end blends back into the start. **J-cut / L-cut:** with the clips' own sound, the next
+  clip's sound starts early (J) or the last clip's sound runs on (L).
 
 **Camera moves at a moment** ("shake the video at 12 seconds", "tilt at 5 s", "zoom in at 8 s for 2 seconds")
 - **shake** (handheld), **tilt** left/right (dutch angle), **swing**, **zoom in** (and hold), **zoom out**,

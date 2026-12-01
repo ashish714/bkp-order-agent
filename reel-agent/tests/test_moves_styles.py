@@ -236,3 +236,63 @@ def test_each_move_changes_the_picture(kind, tmp_path):
     a, b = frame_at(src, 0.45, (540, 960)), frame_at(out, 0.45, (540, 960))
     # trails only change the moving parts of the picture
     assert a.shape == b.shape and np.abs(a - b).mean() > (1.5 if kind == "trail" else 4), kind
+
+
+# ---------------------------------------------------------------- round 2: effects, transitions, looks
+from reel_agent.plan import EFFECTS, LOOKS  # noqa: E402
+from reel_agent.effects import LOOK_FILTERS  # noqa: E402
+from reel_agent.fxlayers import OVERLAYS, _frames  # noqa: E402
+
+
+def test_round2_words():
+    assert simple_fields("light leak transition")["transition"] == "light_leak"
+    assert "speed_ramp" not in simple_fields("speed ramp transition")
+    assert simple_fields("light leaks, lens flare")["effects"] == ["light_leak", "lens_flare"]
+    assert simple_fields("kodak film look")["look"] == "kodak"
+    assert simple_fields("teal and orange")["look"] == "teal_orange"
+    assert simple_fields("smash cut")["transition"] == "smash_cut"
+    assert simple_fields("seamless loop")["loop"] is True
+    assert simple_fields("l cut")["audio_overlap"] == "l"
+
+
+def test_every_look_has_a_filter():
+    assert set(LOOKS) <= set(LOOK_FILTERS)
+
+
+def test_overlays_draw_light_on_black():
+    for kind in OVERLAYS:
+        fr = _frames(kind, 54, 96, 4)
+        a = np.asarray(fr[1], np.float32)
+        assert a.max() > 60 and a.mean() < 200, kind
+
+
+def test_render_all_new_effects(media_dir, tmp_path):
+    new = ["light_leak", "film_burn", "lens_flare", "particles", "bokeh", "smoke", "chromatic", "bloom",
+           "fisheye", "tilt_shift", "cinematic_blur", "double_exposure", "ghosting", "motion_blur"]
+    assert set(new) <= set(EFFECTS)
+    assets = [a for a in find_media(media_dir) if a.name in ("01_front.jpg", "02_unbox.mp4", "03_detail.jpg")]
+    base = EditPlan(duration=6, end_card=False, drop_blurry=False, look="kodak")
+    ref = render(prepare_timeline(assets, base), base, tmp_path / "ref.mp4")
+    plan = EditPlan.from_dict({**base.to_dict(), "effects": new, "loop": True,
+                               "cut_transitions": [{"cut": 1, "transition": "light_leak"},
+                                                   {"cut": 2, "transition": "smash_cut"}]})
+    out = render(prepare_timeline(assets, plan), plan, tmp_path / "fx.mp4")
+    assert abs(duration(out) - duration(ref)) < 0.15
+    assert np.abs(frame_at(out, 2.0) - frame_at(ref, 2.0)).mean() > 10
+    # seamless loop: the last frame is close to the first
+    end = frame_at(out, duration(out) - 0.05)
+    assert np.abs(end - frame_at(out, 0.0)).mean() < np.abs(end - frame_at(ref, duration(ref) - 0.05)).mean() + 5
+
+
+def test_render_j_cut(tmp_path):
+    d = tmp_path / "m"
+    d.mkdir()
+    for k, f in enumerate((300, 600)):
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30",
+                        "-f", "lavfi", "-i", f"sine=frequency={f}:sample_rate=44100", "-t", "4",
+                        "-pix_fmt", "yuv420p", "-shortest", str(d / f"0{k}.mp4")], check=True)
+    for mode in ("j", "l"):
+        plan = EditPlan(duration=6, end_card=False, continuous=False, keep_audio=True, audio_overlap=mode,
+                        transition="cut")
+        out = render(prepare_timeline(find_media(d), plan), plan, tmp_path / f"{mode}.mp4")
+        assert duration(out) > 4

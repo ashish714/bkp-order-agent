@@ -18,7 +18,8 @@ FORMATS = {
 # Color filters (CapCut "Filters").
 LOOKS = ("natural", "warm", "cool", "moody", "vibrant", "bw", "clean",
          "vintage", "film", "cinematic", "golden", "pastel", "noir", "faded", "vivid",
-         "sunset", "neon", "anime", "comic", "horror")
+         "sunset", "neon", "anime", "comic", "horror",
+         "teal_orange", "bleach_bypass", "high_contrast", "orange_film", "kodak", "fuji", "cool_blue", "desaturated")
 
 # Transitions. Names CapCut users know map onto ffmpeg's xfade transitions or
 # onto custom ones drawn frame by frame (see transitions.py).
@@ -33,15 +34,25 @@ NATIVE_TRANSITIONS = {
     "door_open": "vertopen", "door_close": "vertclose", "diagonal": "diagtl", "grayscale_fade": "fadegrays",
 }
 CUSTOM_TRANSITIONS = ("spin", "spin_left", "flip", "flip_up", "zoom_in", "zoom_out", "whip_left",
-                      "whip_right", "whip_up", "glitch", "shake", "cube_left", "cube_right")
+                      "whip_right", "whip_up", "glitch", "shake", "cube_left", "cube_right",
+                      "light_leak", "rgb_split", "motion_blur", "speed_ramp", "smash_cut")
 TRANSITIONS = ("auto", "cut", "mixed") + tuple(NATIVE_TRANSITIONS) + CUSTOM_TRANSITIONS
 ALIASES = {"slide": "slide_left", "wipe": "wipe_left", "whip": "whip_left", "cube": "cube_left",
            "turn": "flip", "rotate": "spin", "white_flash": "flash", "dip_to_black": "fade_black",
-           "crossfade": "fade", "push": "push_left", "zoom_blur": "zoom_in", "none": "cut", "hard_cut": "cut"}
+           "crossfade": "fade", "push": "push_left", "zoom_blur": "zoom_in", "none": "cut", "hard_cut": "cut",
+           "jump_cut": "cut", "cross_dissolve": "dissolve", "dip_to_white": "flash", "swipe": "slide_left",
+           "light_leaks": "light_leak", "chromatic": "rgb_split", "smash": "smash_cut", "speed_ramp_transition": "speed_ramp",
+           "spin_360": "spin", "zoom_transition": "zoom_in", "radial_zoom": "zoom_in", "spin_zoom": "spin",
+           "3d_rotation": "cube_left", "3d_flip": "flip", "flip_180": "flip", "whip_pan": "whip_left"}
 
 # Effects (CapCut "Effects"). *_on_beat ones need music.
 EFFECTS = ("vignette", "grain", "letterbox", "shake", "retro", "glow", "sharpen",
-           "pulse_on_beat", "flash_on_beat")
+           "pulse_on_beat", "flash_on_beat",
+           # light overlays (screen-blended loops)
+           "light_leak", "film_burn", "lens_flare", "particles", "bokeh", "smoke",
+           # lens and blend effects
+           "chromatic", "bloom", "fisheye", "lens_distortion", "tilt_shift", "cinematic_blur",
+           "double_exposure", "ghosting", "motion_blur")
 
 # Camera moves at a moment in the video ("shake at 12 s", "tilt at 5 s"). Default seconds each.
 MOVES = {
@@ -169,6 +180,8 @@ class EditPlan:
     # Audio
     keep_audio: bool = False        # keep the clips' own sound
     music_volume: float = 0.8
+    audio_overlap: str = ""         # "j" = next clip's sound starts early (J-cut), "l" = sound runs on (L-cut)
+    loop: bool = False              # seamless loop: the end blends back into the start
 
     # Text
     title: str = ""                 # big text over the opening shot
@@ -205,6 +218,9 @@ class EditPlan:
         for k in ("brightness", "contrast", "saturation", "warmth"):
             setattr(self, k, float(min(max(_num(getattr(self, k), 0), -1.0), 1.0)))
         self.music_volume = float(min(max(_num(self.music_volume, 0.8), 0.0), 1.0))
+        self.audio_overlap = str(self.audio_overlap or "").lower().replace("-cut", "").replace("_cut", "")
+        self.audio_overlap = self.audio_overlap if self.audio_overlap in ("j", "l") else ""
+        self.loop = bool(self.loop)
         self.fit = self.fit if self.fit in ("crop", "blur") else "crop"
         self.quality = self.quality if self.quality in QUALITIES else "standard"
         r = str(self.resolution or "").lower().replace(" ", "")

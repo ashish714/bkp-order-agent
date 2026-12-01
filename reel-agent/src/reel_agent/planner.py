@@ -49,7 +49,7 @@ MOVE_WORDS = [  # most specific first: an earlier match claims its words
     ("reveal", r"\breveal(?: shot)?\b"),
     ("freeze", r"\bfreeze(?:[- ]frame)?\b"),
     ("stutter", r"\bstutter(?:ing)?\b|\bchoppy\b|stop[- ]motion"),
-    ("trail", r"motion trails?|frame blend(?:ing)?|\btrails?\b|echo effect|\bghosting\b"),
+    ("trail", r"motion trails?|frame blend(?:ing)?|\btrails?\b|echo effect"),
     ("swing", r"\bswing(?:s|ing)?\b|\bwobble\b|\brock(?:ing)? (?:the |it)"),
     ("zoom_out", r"\bzoom(?:s|ing)?\s*out\b"),
     ("zoom_in", r"\bzoom(?:s|ing)?\s*in(?:to)?\b|\bzoom(?:s|ing)?\b(?!\s*out)"),
@@ -170,8 +170,16 @@ def simple_fields(prompt: str) -> dict:
         plan["duration"] = 60.0
 
     looks = {
+        "bleach_bypass": r"bleach[- ]?bypass",
+        "teal_orange": r"teal (?:and|&) orange|orange (?:and|&) teal",
+        "kodak": r"kodak|portra|ektar",
+        "fuji": r"\bfuji",
+        "orange_film": r"orange film|orange look",
+        "high_contrast": r"high[- ]contrast|punchy contrast",
+        "cool_blue": r"cool blue|blue grade|icy blue",
+        "desaturated": r"desaturat|muted colou?rs|washed[- ]out",
         "vintage": r"vintage|old school|retro film",
-        "cinematic": r"cinematic|teal and orange|movie look",
+        "cinematic": r"cinematic(?! blur)|movie look|cinematic lut",
         "film": r"\bfilm look|\bfilmic|analog",
         "golden": r"golden hour|golden",
         "pastel": r"pastel|soft colou?rs",
@@ -212,7 +220,7 @@ def simple_fields(prompt: str) -> dict:
         plan["speed_ramp"] = "fast_slow"
     elif re.search(r"ramp(?:ing)? to fast|ramp(?:ing)? up", p):
         plan["speed_ramp"] = "slow_fast"
-    elif re.search(r"speed[- ]?ramp|ramp(?:ed)? speed|velocity edit", p):
+    elif re.search(r"speed[- ]?ramp(?:ing)?\b(?!\s+transition)|ramp(?:ed)? speed|velocity edit", p):
         plan["speed_ramp"] = "fast_slow_fast"
     if re.search(r"no speed ramp|remove (?:the )?(?:speed )?ramp", p):
         plan["speed_ramp"] = ""
@@ -266,6 +274,12 @@ def simple_fields(prompt: str) -> dict:
         plan["quality"] = "high"
     elif re.search(r"(?:standard|normal|fast) quality|quick render", p):
         plan["quality"] = "standard"
+    if re.search(r"seamless loop|loop(?:ing|able)?(?: the)? video|make it loop|\bloop it\b|perfect loop", p):
+        plan["loop"] = True
+    if re.search(r"\bj[- ]cuts?\b", p):
+        plan["audio_overlap"], plan["keep_audio"] = "j", True
+    elif re.search(r"\bl[- ]cuts?\b", p):
+        plan["audio_overlap"], plan["keep_audio"] = "l", True
     if re.search(r"no end ?card|no outro", p):
         plan["end_card"] = False
 
@@ -282,8 +296,9 @@ def simple_fields(prompt: str) -> dict:
             if not any(a <= m.start() < b for a, b, _ in found):
                 found.append((m.start(), m.end(), name))
     found.sort()
-    tr_words = [n for _, _, n in found if n not in ("cut", "zoom", "blur", "flash", "slice", "shake", "radial")
-                or re.search(rf"\b{n}\s+transitions?", p)]
+    tr_words = [n for _, _, n in found if n not in ("cut", "zoom", "blur", "flash", "slice", "shake", "radial",
+                                                     "light_leak", "rgb_split", "motion_blur", "speed_ramp")
+                or re.search(rf"\b{n.replace('_', '[ _-]?')}\s+transitions?", p)]
     if re.search(r"mix(ed)?\s+transitions|different transitions|variety of transitions|all (kinds of )?transitions", p):
         plan["transition"] = "mixed"
     if timed and tr_words:
@@ -311,6 +326,14 @@ def simple_fields(prompt: str) -> dict:
         "glow": r"\bglow(ing)? effect|dreamy|soft glow", "sharpen": r"sharpen|sharper",
         "pulse_on_beat": r"pulse|zoom on (the )?beat|bounce on (the )?beat",
         "flash_on_beat": r"flash on (the )?beat|beat flash|strobe",
+        "light_leak": r"light[- ]?leaks?(?!\s+transition)", "film_burn": r"film burns?(?!\s+transition)",
+        "lens_flare": r"lens flares?|\bflares?\b", "particles": r"particles|sparkles?|\bdust\b|glitter|floating lights",
+        "bokeh": r"bokeh", "smoke": r"smoke|\bfog\b|\bmist\b|\bhaze\b",
+        "chromatic": r"chromatic|aberration|colou?r fringe", "bloom": r"\bbloom",
+        "fisheye": r"fish[- ]?eye", "lens_distortion": r"lens distortion|barrel distortion",
+        "tilt_shift": r"tilt[- ]?shift|miniature", "cinematic_blur": r"cinematic blur|blurr?ed edges|soft edges",
+        "double_exposure": r"double exposure", "ghosting": r"\bghost(?:ing|ly)?\b",
+        "motion_blur": r"motion blur(?!\s+transition)",
     }
     fx = [e for e, pat in effect_words.items() if re.search(pat, p)]
     if fx:
@@ -422,6 +445,10 @@ PLAN_SCHEMA = {
                         "description": "Per-file speed, e.g. {\"02_pour.mp4\": 0.5}."},
         "reverse_files": {"type": "array", "items": {"type": "string"}, "description": "Video files to play backwards."},
         "mirror_files": {"type": "array", "items": {"type": "string"}, "description": "Files to flip horizontally."},
+        "audio_overlap": {"type": "string", "enum": ["", "j", "l"], "description":
+                          "J-cut (next clip's sound starts before the picture) or L-cut (sound runs on after the "
+                          "cut). Needs keep_audio."},
+        "loop": {"type": "boolean", "description": "Seamless loop: the end blends into the start (no end card)."},
         "keep_audio": {"type": "boolean", "description": "Keep the clips' own sound (music is turned down under it)."},
         "music_volume": {"type": "number", "description": "0..1, default 0.8."},
         "title": {"type": "string", "description": "Short hook over the first shot, max ~5 words."},

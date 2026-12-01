@@ -313,7 +313,81 @@ def _shake(A, B, n):
     return out
 
 
+def _light_leak(A, B, n):
+    W, H = A[0].size
+    y, x = np.mgrid[0:H, 0:W].astype(np.float32)
+    glow = np.exp(-(((x - W * 0.25) / (W * 0.6)) ** 2 + ((y - H * 0.35) / (H * 0.5)) ** 2))
+    warm = (glow[..., None] * np.array([255, 150, 60], np.float32))
+    out = []
+    for j in range(n):
+        t = j / max(n - 1, 1)
+        a = np.asarray(A[j], np.float32) * (1 - _ease(t)) + np.asarray(B[j], np.float32) * _ease(t)
+        k = math.sin(math.pi * t) * 1.1
+        a = 255 - (255 - a) * (255 - warm * k) / 255          # screen blend the light in
+        out.append(Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)))
+    return out
+
+
+def _rgb_split(A, B, n):
+    W = A[0].size[0]
+    out = []
+    for j in range(n):
+        t = j / max(n - 1, 1)
+        src = np.asarray(A[j] if t < 0.5 else B[j]).copy()
+        o = int(math.sin(math.pi * t) * W * 0.05)
+        if o:
+            src[..., 0] = np.roll(src[..., 0], -o, axis=1)
+            src[..., 2] = np.roll(src[..., 2], o, axis=1)
+            src[..., 1] = np.roll(src[..., 1], o // 3, axis=0)
+        out.append(Image.fromarray(src))
+    return out
+
+
+def _motion_blur_tr(A, B, n):
+    W = A[0].size[0]
+    out = []
+    for j in range(n):
+        t = j / max(n - 1, 1)
+        amt = math.sin(math.pi * t)
+        a = _motion_blur(A[j], int(W * 0.12 * amt), 0)
+        b = _motion_blur(B[j], int(W * 0.12 * amt), 0)
+        out.append(Image.blend(a, b, _ease(t)))
+    return out
+
+
+def _speed_ramp_tr(A, B, n):
+    out = []
+    half = n / 2
+    for j in range(n):
+        if j < half:
+            t = (j + 1) / half                                    # A speeds away into the cut
+            img = _zoom_blur(A[j], 1 + 0.25 * t * t, 0.18 * t * t)
+        else:
+            t = 1 - (j - half) / max(n - half, 1)                 # B lands out of it
+            img = _zoom_blur(B[j], 1 + 0.25 * t * t, 0.18 * t * t)
+        out.append(img)
+    return out
+
+
+def _smash_cut(A, B, n):
+    out = []
+    cut = n // 2
+    for j in range(n):
+        if j < cut:
+            out.append(A[j])
+        else:
+            k = j - cut
+            w = 0.85 if k == 0 else 0.4 if k == 1 else 0.0       # two flash frames on the cut
+            out.append(Image.blend(B[j], Image.new("RGB", B[j].size, (255, 255, 255)), w) if w else B[j])
+    return out
+
+
 DRAW = {
+    "light_leak": _light_leak,
+    "rgb_split": _rgb_split,
+    "motion_blur": _motion_blur_tr,
+    "speed_ramp": _speed_ramp_tr,
+    "smash_cut": _smash_cut,
     "spin": lambda A, B, n: _spin(A, B, n, 1),
     "spin_left": lambda A, B, n: _spin(A, B, n, -1),
     "flip": lambda A, B, n: _flip(A, B, n, False),

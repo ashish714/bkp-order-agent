@@ -30,6 +30,18 @@ LOOK_FILTERS = {
     "comic": "eq=saturation=1.6:contrast=1.25,"
              "lutrgb=r='floor(val/48)*48+24':g='floor(val/48)*48+24':b='floor(val/48)*48+24',unsharp=7:7:1.6",
     "horror": "colorbalance=gs=0.04:bs=0.02:rh=0.02,eq=saturation=0.45:contrast=1.25:brightness=-0.06",
+    # grading styles
+    "teal_orange": "colorbalance=rs=-0.12:gs=0.02:bs=0.14:rh=0.12:gh=0.03:bh=-0.14,eq=saturation=1.15:contrast=1.08",
+    "bleach_bypass": "eq=saturation=0.55:contrast=1.3,curves=all='0/0 0.25/0.18 0.75/0.85 1/1'",
+    "high_contrast": "eq=contrast=1.35:saturation=1.1,curves=preset=increase_contrast",
+    "orange_film": "colorbalance=rs=0.12:gs=0.04:bs=-0.12:rh=0.06:bh=-0.1,curves=m='0/0.04 0.5/0.52 1/0.96',"
+                   "eq=saturation=1.05",
+    "kodak": "colorbalance=rs=0.05:gs=0.01:bs=-0.04:rm=0.04:bm=-0.03:rh=0.04:gh=0.03:bh=-0.06,"
+             "curves=all='0/0.03 0.25/0.22 0.75/0.8 1/0.97',eq=saturation=1.12:contrast=1.06",
+    "fuji": "colorbalance=rs=-0.03:gs=0.03:bs=0.04:gm=0.03:rh=0.02:bh=-0.02,curves=all='0/0.05 0.5/0.5 1/0.95',"
+            "eq=saturation=1.05:contrast=1.03",
+    "cool_blue": "colorbalance=rs=-0.08:bs=0.12:rm=-0.04:bm=0.08,eq=saturation=0.9:contrast=1.05",
+    "desaturated": "eq=saturation=0.5:contrast=1.05",
 }
 
 
@@ -67,6 +79,15 @@ def final_effects(plan: EditPlan, montage_end: float, beats=None) -> list[str]:
         fx.append(f"noise=alls=10:allf=t+u:enable='{on}'")
     if "vignette" in e:
         fx.append(f"vignette=PI/4.5:enable='{on}'")
+    if "chromatic" in e:
+        o = max(2, round(W / 1080 * 4))
+        fx.append(f"rgbashift=rh=-{o}:bh={o}:enable='{on}'")
+    if "fisheye" in e:
+        fx.append(f"lenscorrection=k1=-0.38:k2=0.06:i=bilinear:enable='{on}'")
+    elif "lens_distortion" in e:
+        fx.append(f"lenscorrection=k1=-0.16:k2=0.02:i=bilinear:enable='{on}'")
+    if "motion_blur" in e:
+        fx.append("tmix=frames=3:weights='1 2 1'")
     if "letterbox" in e:
         bar = int(H * (0.11 if H > W else 0.08))
         fx.append(f"drawbox=x=0:y=0:w=iw:h={bar}:color=black:t=fill:enable='{on}',"
@@ -245,3 +266,71 @@ def moves_graph(label_in: str, label_out: str, moves: list[dict], size, montage_
         parts.append(f"{chain},setsar=1,fps={fps},settb=1/{fps}[mp{i}]")
     parts.append("".join(f"[mp{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=0,settb=1/{fps}{label_out}")
     return ";".join(parts)
+
+
+# ---------------------------------------------------------------- blend / overlay effects
+def _gbrp_blend(a: str, b: str, mode: str, opacity: float, on: str, out: str, tag: str) -> list[str]:
+    """Blend two streams in RGB (blending in YUV shifts colours)."""
+    return [f"{a}format=gbrp[{tag}A]", f"{b}format=gbrp[{tag}B]",
+            f"[{tag}A][{tag}B]blend=all_mode={mode}:all_opacity={opacity:.2f}:enable='{on}',format=yuv420p{out}"]
+
+
+def blend_effects(cur: str, plan, size, montage: float, total: float, inputs: dict) -> tuple[list[str], str]:
+    """Bloom, tilt-shift / cinematic blur, double exposure, ghosting, then light overlays.
+    inputs maps 'mask:<kind>' / 'overlay:<kind>' to ffmpeg input numbers."""
+    W, H = size
+    on = f"lt(t,{montage:.3f})"
+    e = set(plan.effects)
+    parts: list[str] = []
+    n = 0
+
+    def nxt():
+        nonlocal n
+        n += 1
+        return f"[bx{n}]"
+
+    if "bloom" in e:
+        out = nxt()
+        parts.append(f"{cur}split[blA][blB]")
+        parts.append(f"[blB]scale={W // 4}:{H // 4},curves=all='0/0 0.6/0 1/1',gblur=sigma=8,scale={W}:{H}[blC]")
+        parts += _gbrp_blend("[blA]", "[blC]", "screen", 0.85, on, out, "bl")
+        cur = out
+    for kind in ("tilt_shift", "cinematic_blur"):
+        if kind in e and f"mask:{kind}" in inputs:
+            out = nxt()
+            k = inputs[f"mask:{kind}"]
+            sat = ",eq=saturation=1.3:contrast=1.08" if kind == "tilt_shift" else ""
+            parts.append(f"{cur}split[tsA{n}][tsB{n}]")
+            parts.append(f"[tsB{n}]scale={W // 4}:{H // 4},gblur=sigma=5,scale={W}:{H},format=yuva420p[tsC{n}]")
+            parts.append(f"[{k}:v]format=gray,scale={W}:{H},trim=duration={total:.3f}[tsM{n}]")
+            parts.append(f"[tsC{n}][tsM{n}]alphamerge[tsD{n}]")
+            parts.append(f"[tsA{n}][tsD{n}]overlay=0:0:eof_action=pass:enable='{on}'{sat}{out}")
+            cur = out
+    if "double_exposure" in e:
+        out = nxt()
+        lag = min(2.5, montage / 3)
+        parts.append(f"{cur}split[deA][deB]")
+        parts.append(f"[deB]tpad=start_duration={lag:.3f}:start_mode=clone,trim=duration={total:.3f}[deC]")
+        parts += _gbrp_blend("[deA]", "[deC]", "screen", 0.45, on, out, "de")
+        cur = out
+    if "ghosting" in e:
+        out = nxt()
+        parts.append(f"{cur}split[ghA][ghB]")
+        parts.append("[ghB]format=gbrp,lagfun=decay=0.93,format=yuv420p[ghC]")
+        parts += _gbrp_blend("[ghA]", "[ghC]", "lighten", 0.7, on, out, "gh")
+        cur = out
+    from .fxlayers import OPACITY
+    for kind in ("light_leak", "film_burn", "lens_flare", "particles", "bokeh", "smoke"):
+        if kind in e and f"overlay:{kind}" in inputs:
+            out = nxt()
+            k = inputs[f"overlay:{kind}"]
+            parts.append(f"[{k}:v]scale={W}:{H},fps=30,setsar=1,trim=duration={total:.3f},setpts=PTS-STARTPTS[ov{n}]")
+            parts += _gbrp_blend(cur, f"[ov{n}]", "screen", OPACITY[kind], on, out, f"o{n}")
+            cur = out
+    return parts, cur
+
+
+def loop_graph(cur: str, total: float, out: str, T: float = 0.6) -> str:
+    """Seamless loop: the first T seconds fade in over the last T seconds."""
+    return (f"{cur}split[lpA][lpB];[lpB]trim=0:{T:.3f},setpts=PTS-STARTPTS+{total - T:.3f}/TB,format=yuva420p,"
+            f"fade=in:st={total - T:.3f}:d={T:.3f}:alpha=1[lpC];[lpA][lpC]overlay=eof_action=pass,format=yuv420p{out}")

@@ -25,7 +25,7 @@ from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
 from . import encode, overlays, procs
 from .beats import Beats, detect_beats, fit_lengths_to_beats
-from .effects import final_effects, glow_graph, look_and_adjust, moves_graph, pulse_graph
+from .effects import blend_effects, final_effects, glow_graph, look_and_adjust, loop_graph, moves_graph, pulse_graph
 from .media import WORKERS, Shot
 from .plan import CUSTOM_TRANSITIONS, NATIVE_TRANSITIONS, EditPlan
 from .transitions import render_custom
@@ -77,6 +77,10 @@ def describe_extras(plan: EditPlan, tl: "Timeline") -> str:
         bits.append(f"text={plan.text_animation}")
     if any(v != 1.0 for v in plan.clip_speeds.values()) or plan.speed != 1.0:
         bits.append("speed")
+    if plan.audio_overlap:
+        bits.append(f"{plan.audio_overlap}-cut")
+    if plan.loop:
+        bits.append("loop")
     if plan.speed_ramp or plan.ramp_files:
         bits.append("speed-ramp")
     if plan.interpolate:
@@ -520,6 +524,39 @@ def render(shots: list[Shot] | Timeline, plan: EditPlan, out_path: str | Path, m
             cmd += ["-ss", f"{tl.audio_clip[1]:.3f}", "-i", str(tl.audio_clip[0])]
             clip_audio_idx, idx = idx, idx + 1
 
+        # overlays (light leaks, particles...) and blur masks (tilt-shift...)
+        fx_inputs: dict[str, int] = {}
+        from .fxlayers import OVERLAYS, blur_mask, make_overlay
+        for kind in plan.effects:
+            if kind in OVERLAYS:
+                ts = time.time()
+                path = make_overlay(kind, size, tmp / f"ov_{kind}.mp4")
+                _log(f"overlay {kind}: {time.time() - ts:.1f}s")
+                cmd += ["-stream_loop", "-1", "-i", str(path)]
+                fx_inputs[f"overlay:{kind}"], idx = idx, idx + 1
+            elif kind in ("tilt_shift", "cinematic_blur"):
+                path = blur_mask(kind, size, tmp / f"mask_{kind}.png")
+                cmd += ["-loop", "1", "-framerate", str(FPS), "-i", str(path)]
+                fx_inputs[f"mask:{kind}"], idx = idx, idx + 1
+
+        # J-cut / L-cut: take each clip's sound straight from the source, a little longer
+        overlap_audio: dict[int, tuple[int, float, float]] = {}
+        if plan.audio_overlap and plan.keep_audio and not tl.continuous:
+            OV = 0.6
+            for i, has in enumerate(seg_audio):
+                sh = tl.shots[i]
+                if (not has or abs(sh.speed - 1) > 0.01 or sh.asset.name in plan.reverse_files
+                        or plan.ramp_for(sh.asset.name)):
+                    continue
+                pre = OV if plan.audio_overlap == "j" and i > 0 else 0.0
+                post = OV if plan.audio_overlap == "l" and i < n - 1 else 0.0
+                s0 = sh.start + cut_start[i] - pre
+                if s0 < 0:
+                    pre, s0 = pre + s0, 0.0
+                dur = lens[i] - cut_start[i] - cut_end[i] + pre + post
+                cmd += ["-ss", f"{s0:.3f}", "-t", f"{dur:.3f}", "-vn", "-i", str(sh.asset.path)]
+                overlap_audio[i], idx = (idx, pre, dur), idx + 1
+
         # d. video chain
         parts = []
 
@@ -566,11 +603,17 @@ def render(shots: list[Shot] | Timeline, plan: EditPlan, out_path: str | Path, m
             parts.append(glow_graph(cur, "[glow]", tl.montage, plan.size))
             cur = "[glow]"
 
+        bparts, cur = blend_effects(cur, plan, size, tl.montage, tl.total, fx_inputs)
+        parts += bparts
+
         # camera moves at set times ("shake at 12 s"), under the text so the words stay steady
         mg = moves_graph(cur, "[moved]", plan.moves, plan.size, tl.montage, FPS)
         if mg:
             parts.append(mg)
             cur = "[moved]"
+        if plan.loop and not plan.show_end_card and tl.total > 2:
+            parts.append(loop_graph(cur, tl.total, "[looped]"))
+            cur = "[looped]"
 
         # f. text layers
         H = size[1]
@@ -600,6 +643,14 @@ def render(shots: list[Shot] | Timeline, plan: EditPlan, out_path: str | Path, m
             L = lens[i] - s0 - e0
             start = tl.starts[i] + s0
             fi = min(0.15, L / 4)
+            if i in overlap_audio:   # J/L cut: longer sound, faded over the overlap
+                k, pre, dur = overlap_audio[i]
+                fin, fout = max(fi, pre), max(fi, dur - L - pre)
+                parts.append(f"[{k}:a]atrim=0:{dur:.4f},asetpts=PTS-STARTPTS,"
+                             f"afade=in:st=0:d={fin:.3f},afade=out:st={max(dur - fout, 0):.3f}:d={fout:.3f},"
+                             f"adelay={int(max(start - pre, 0) * 1000)}:all=1[ca{i}]")
+                clip_labels.append(f"[ca{i}]")
+                continue
             parts.append(f"[{i}:a]atrim=start={s0:.4f}:end={lens[i] - e0:.4f},asetpts=PTS-STARTPTS,"
                          f"afade=in:st=0:d={fi:.3f},afade=out:st={max(L - fi, 0):.3f}:d={fi:.3f},"
                          f"adelay={int(start * 1000)}:all=1[ca{i}]")
