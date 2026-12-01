@@ -296,16 +296,29 @@ def simple_fields(prompt: str) -> dict:
             if not any(a <= m.start() < b for a, b, _ in found):
                 found.append((m.start(), m.end(), name))
     found.sort()
-    tr_words = [n for _, _, n in found if n not in ("cut", "zoom", "blur", "flash", "slice", "shake", "radial",
-                                                     "light_leak", "rgb_split", "motion_blur", "speed_ramp")
+    tr_found = [(a, b, n) for a, b, n in found
+                if n not in ("cut", "zoom", "blur", "flash", "slice", "shake", "radial",
+                             "light_leak", "rgb_split", "motion_blur", "speed_ramp")
                 or re.search(rf"\b{n.replace('_', '[ _-]?')}\s+transitions?", p)]
     if re.search(r"mix(ed)?\s+transitions|different transitions|variety of transitions|all (kinds of )?transitions", p):
         plan["transition"] = "mixed"
-    if timed and tr_words:
-        plan["cut_transitions"] = [{"at": float(t), "transition": tr_words[min(k, len(tr_words) - 1)]}
-                                   for k, t in enumerate(timed)]
-    elif tr_words and "transition" not in plan:
-        plan["transition"] = tr_words[0]
+    # a transition with a time in its own sentence/clause goes on that cut; one without is the default
+    bounds = [0] + [m.end() for m in re.finditer(r"[,;!\n]|\.(?!\d)|\band\b|\bthen\b", p)] + [len(p)]
+    time_re = r"(?:at|@|around)\s*(?:the\s*)?(\d{1,2}(?:\.\d)?)\s*(?:s|sec|secs|second|seconds)?\b"
+    cuts, default = [], None
+    for a, b, n in tr_found:
+        lo = max(x for x in bounds if x <= a)
+        hi = min(x for x in bounds if x > a)
+        times = [(m.start(), float(m.group(1))) for m in re.finditer(time_re, p[lo:hi])]
+        if times:
+            after = [t for pos, t in times if lo + pos >= b]
+            cuts.append({"at": after[0] if after else times[-1][1], "transition": n})
+        elif default is None:
+            default = n
+    if cuts:
+        plan["cut_transitions"] = cuts
+    if default and "transition" not in plan:
+        plan["transition"] = default
     if re.search(r"transitions? (?:of |at )?(\d(?:\.\d)?)\s*s", p):
         plan["transition_duration"] = float(re.search(r"transitions? (?:of |at )?(\d(?:\.\d)?)\s*s", p).group(1))
     elif re.search(r"(quick|fast|snappy) transitions?", p):
