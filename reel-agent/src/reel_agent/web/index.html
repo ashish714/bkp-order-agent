@@ -59,7 +59,7 @@
 
   <div id="tray" aria-label="Uploaded files">
     <label class="add" for="file"><button type="button" id="pick">＋ Add photos / videos</button></label>
-    <span class="hint" id="trayHint">Drop files here. Name a file logo.png for your end-card logo; add an mp3 for music.</span>
+    <span class="hint" id="trayHint">Drop files here. Name a file logo.png for your end-card logo; add an mp3 for music; name a video reference.mp4 to match its style.</span>
   </div>
   <input type="file" id="file" multiple accept="image/*,video/*,audio/*,.heic" hidden>
 
@@ -188,6 +188,7 @@ async function upload(files) {
     const bits = [`${fileCount} file(s)`];
     if (data.music) bits.push(`♪ ${data.music}`);
     if (data.logo) bits.push(`logo: ${data.logo}`);
+    if (data.reference) bits.push(`reference: ${data.reference}`);
     hint.textContent = bits.join(' · ') + (failed.length ? ' · Failed: ' + failed.join('; ') : '');
     hint.className = 'extra';
   } else {

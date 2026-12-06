@@ -18,10 +18,11 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .media import find_media, pick_shots
+from .media import VIDEO_EXT, find_media, pick_shots
 from .plan import EditPlan
 from .planner import MODEL, PLAN_SCHEMA, simple_fields, with_style_defaults
 from .plan import MOVES
+from .reference import adjust_plan, analyze, is_reference_name
 from .render import Timeline, prepare_timeline, render
 
 AUDIO_EXT = {".mp3", ".m4a", ".wav", ".aac", ".ogg"}
@@ -95,6 +96,14 @@ or game art; the scene is an original look-alike.
 - Text: title, captions, timed texts, styles (shadow, outline, box, neon), animations (fade, \
 slide, words, typewriter), position. Price tag and branded end card with call to action.
 - Audio: music track (they upload it), keep clips' own sound, music volume.
+- Match a reference video (match): the user uploads a video named reference.* / ref.* (or names an \
+uploaded file as the reference: set `reference` to it). "Match the reference" -> match \
+[color, cuts, length, mood]: its colour grade, where it cuts (its rhythm, stretched to the length), its \
+length, and its mood (letterbox, grain, vignette, black and white). Add music only when they want its \
+song / soundtrack. Pick fewer aspects when they ask for only some ("just the colours" -> [color]). \
+While matching, don't set duration, transition or look unless the user asks; those come from the \
+reference. The state shows what was measured. Exact effects, text and camera moves of the reference \
+can't be copied; offer the closest moves / transitions if asked.
 - Quality: quality=high for less quality loss; resolution=4k for 4K output (much slower, \
 big files). Only when asked.
 
@@ -150,6 +159,9 @@ class ReelChat:
         self.pending_tool_result: dict | None = None
         self.music: Path | None = None
         self.logo: Path | None = None
+        self.reference: Path | None = None
+        self.user_set: set[str] = set()     # plan fields the user chose (a reference doesn't override them)
+        self.ref_info = ""
         self.renders = 0
         self.timeline: Timeline | None = None
 
@@ -162,6 +174,8 @@ class ReelChat:
             return self.extras_dir / safe, "music"
         if safe.lower().startswith("logo"):
             return self.extras_dir / safe, "logo"
+        if ext in VIDEO_EXT and is_reference_name(safe):
+            return self.extras_dir / safe, "reference"
         return self.media_dir / safe, "media"
 
     def register(self, path: Path, kind: str) -> None:
@@ -169,6 +183,8 @@ class ReelChat:
             self.music = path
         elif kind == "logo":
             self.logo = path
+        elif kind == "reference":
+            self.reference = path
 
     def add_file(self, name: str, data: bytes) -> str:
         """Save an upload held in memory (small files; the web app streams big ones to disk)."""
@@ -176,6 +192,15 @@ class ReelChat:
         path.write_bytes(data)
         self.register(path, kind)
         return kind
+
+    def _reference_path(self) -> Path | None:
+        """The plan's named reference (an uploaded file), else the one uploaded as reference.*."""
+        name = self.plan.reference if self.plan else ""
+        if name:
+            for folder in (self.media_dir, self.extras_dir):
+                if (folder / name).is_file():
+                    return folder / name
+        return self.reference if self.reference and self.reference.is_file() else None
 
     def files(self) -> list[str]:
         return [a.name for a in find_media(self.media_dir)]
@@ -205,6 +230,9 @@ class ReelChat:
             lines.append("Custom order: " + ", ".join(self.order))
         lines.append("Music: " + (self.music.name if self.music else "none uploaded (beat sync and *_on_beat effects need one)"))
         lines.append("Logo: " + (self.logo.name if self.logo else "none"))
+        ref = self._reference_path()
+        lines.append("Reference video: " + (f"{ref.name}" + (f" ({self.ref_info})" if self.ref_info else "")
+                                            if ref else "none (upload one named reference.mp4 to match it)"))
         lines.append("Current plan: " + (json.dumps(self.plan.to_dict()) if self.plan else "no video yet"))
         if self.timeline:
             tl = self.timeline
@@ -303,6 +331,15 @@ class ReelChat:
                 speeds = dict(base.get("clip_speeds", {}))
                 speeds[name] = 0.5 if sp.group(1).startswith("slow") else 2.0
                 changes["clip_speeds"] = speeds
+        # "use 44v as the reference" / "match 44v"
+        for name in self.files():
+            stem = re.escape(Path(name).stem.lower())
+            if re.search(rf"\b{stem}\b(?:\.\w+)?\s+(?:as|is|for)\s+(?:the |a |my )?(?:reference|ref)\b|"
+                         rf"\b(?:reference|ref)(?: video| clip)?\s*(?:is|=|:)\s*{stem}\b|"
+                         rf"\b(?:match|copy)\s+(?:the (?:style|edit|look) of\s+)?{stem}\b", m):
+                changes["reference"] = name
+                if not changes.get("match") and not base.get("match"):
+                    changes["match"] = ["color", "cuts", "length", "mood"]
         # moves add to what's there ("remove the shake" takes them out)
         old_moves = list(base.get("moves", []))
         for kind in MOVES:
@@ -351,10 +388,13 @@ class ReelChat:
             self.order = [f for f in order if f in files]
 
         base = self.plan.to_dict() if self.plan else {}
+        self.user_set |= set(changes) - {"match", "reference"}
         changes = with_style_defaults(changes, base)
         self.plan = EditPlan.from_dict({**base, **changes})
 
-        assets = [a for a in find_media(self.media_dir) if a.name not in self.exclude]
+        ref_path = self._reference_path()
+        assets = [a for a in find_media(self.media_dir) if a.name not in self.exclude
+                  and not (ref_path and a.path == ref_path)]
         if not assets:
             return Turn("", plan=self.plan.to_dict(),
                         error="There are no photos or clips to use yet. Add some files first.")
@@ -362,22 +402,41 @@ class ReelChat:
             rank = {n: i for i, n in enumerate(self.order)}
             assets.sort(key=lambda a: (rank.get(a.name, len(rank)), a.name.lower()))
         music = str(self.music) if self.music else None
+        plan, ref, note = self.plan, None, ""
+        if self.plan.match:
+            if not ref_path:
+                note += (" (To match a reference, upload it named reference.mp4, or tell me which uploaded "
+                         "file is the reference.)")
+            else:
+                try:
+                    print(f"[reel] measuring the reference {ref_path.name}...", flush=True)
+                    ref = analyze(ref_path)
+                except Exception as e:
+                    return Turn("", plan=self.plan.to_dict(), error=f"I couldn't read the reference video: {e}")
+                self.ref_info = ref.summary()
+                print(f"[reel] reference: {self.ref_info}", flush=True)
+                plan = adjust_plan(self.plan, ref, self.user_set)
+                if "music" in plan.match:
+                    if ref.has_audio:
+                        music = str(ref_path)
+                    else:
+                        note += " (The reference has no sound, so I kept the other music.)"
+                note = f" Matched the reference: {self.ref_info}." + note
         try:
-            tl = prepare_timeline(assets, self.plan, music)
+            tl = prepare_timeline(assets, plan, music, ref=ref)
             self.renders += 1
             name = f"reel_{self.renders:02d}_{int(time.time())}.mp4"
-            render(tl, self.plan, self.out_dir / name, music=music,
-                   logo=str(self.logo) if self.logo else None)
+            render(tl, plan, self.out_dir / name, music=music,
+                   logo=str(self.logo) if self.logo else None, ref=ref)
         except Exception as e:
             return Turn("", plan=self.plan.to_dict(), error=f"The render failed: {e}")
         self.timeline = tl
-        note = ""
         modes = getattr(render, "background_modes", [])
-        if self.plan.background_mode == "replace" and modes and "replace" not in modes:
+        if plan.background_mode == "replace" and modes and "replace" not in modes:
             note += (" (I couldn't cut out the subject, so the shots are on a card over the "
                      f"{self.plan.style.replace('_', ' ')} scene.)")
         if self.plan.beat_sync and not tl.beats:
-            note = (" (Beat sync is on, but there's no music with a clear beat, so normal pacing was used.)"
+            note += (" (Beat sync is on, but there's no music with a clear beat, so normal pacing was used.)"
                     if music else " (Upload a music file to use beat sync.)")
         return Turn(note, video=name, plan=self.plan.to_dict(),
                     shots=[{"file": s.asset.name, "seconds": s.length} for s in tl.shots],

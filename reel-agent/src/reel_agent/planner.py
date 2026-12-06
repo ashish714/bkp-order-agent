@@ -392,6 +392,28 @@ def simple_fields(prompt: str) -> dict:
     if plan.get("style"):
         for k, v in style_defaults(plan["style"]).items():
             plan.setdefault(k, v)
+    # match a reference video ("match the reference", "same style as the reference", "its music")
+    ref_words = r"(?:reference|ref video|ref clip|sample video|example video)"
+    if re.search(rf"\b(?:don'?t|do not|stop|no longer|without)\b[^,.]*\b(?:match|{ref_words[3:-1]})", p) \
+            or re.search(r"\bno reference\b|\bignore the reference\b", p):
+        plan["match"] = []
+    elif re.search(rf"\b(?:match|matching|copy|like|same (?:style|edit|vibe|feel|look) as|in the style of|based on|"
+                   rf"follow)\b[^.]*\b{ref_words}\b|\b{ref_words}\b[^.]*\b(?:match|copy|same)\b", p):
+        only = []
+        if re.search(r"\b(?:colou?rs?|grade|grading|tones?)\b", p):
+            only.append("color")
+        if re.search(r"\b(?:cuts?|cutting|rhythm|pacing|timing|edit points)\b", p):
+            only.append("cuts")
+        if re.search(r"\b(?:length|duration|as long as)\b", p):
+            only.append("length")
+        if re.search(r"\b(?:mood|grain|letterbox|bars|vignette)\b", p):
+            only.append("mood")
+        everything = not only or re.search(r"\b(?:everything|all of it|exactly|whole|entire|style|edit)\b", p)
+        plan["match"] = (["color", "cuts", "length", "mood"] if everything else only)
+    if plan.get("match") is not None or re.search(rf"\b{ref_words}\b", p):
+        if re.search(r"\b(?:its|their|same|reference'?s?|ref'?s?|that|original)\s+(?:music|song|audio|sound|track)\b|"
+                     r"\b(?:music|song|audio|sound|track) (?:from|of) the (?:reference|ref)\b", p):
+            plan["match"] = list(dict.fromkeys(plan.get("match") or ["color", "cuts", "length", "mood"])) + ["music"]
     return plan
 
 
@@ -467,6 +489,15 @@ PLAN_SCHEMA = {
                           "J-cut (next clip's sound starts before the picture) or L-cut (sound runs on after the "
                           "cut). Needs keep_audio."},
         "loop": {"type": "boolean", "description": "Seamless loop: the end blends into the start (no end card)."},
+        "match": {"type": "array", "items": {"type": "string",
+                                             "enum": ["color", "cuts", "length", "mood", "music"]},
+                  "description": "Match the reference video: color (grade), cuts (where it cuts, its rhythm), "
+                                 "length, mood (letterbox, grain, vignette, black and white), music (use its "
+                                 "soundtrack; only when asked). 'Match the reference' = color, cuts, length, mood. "
+                                 "[] turns matching off."},
+        "reference": {"type": "string", "description": "Which uploaded file is the reference, when the user names "
+                                                       "one (it is then left out of the footage). Empty = the file "
+                                                       "named reference.* / ref.*."},
         "keep_audio": {"type": "boolean", "description": "Keep the clips' own sound (music is turned down under it)."},
         "music_volume": {"type": "number", "description": "0..1, default 0.8."},
         "title": {"type": "string", "description": "Short hook over the first shot, max ~5 words."},

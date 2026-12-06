@@ -127,13 +127,14 @@ def score(asset: Asset, window: float) -> None:
     asset.sharpness, asset.start = best
 
 
-def pick_shots(assets: list[Asset], plan) -> list[Shot]:
-    """Choose shots and their lengths so the montage lands near plan.duration."""
+def pick_shots(assets: list[Asset], plan, target_len: float | None = None) -> list[Shot]:
+    """Choose shots and their lengths so the montage lands near plan.duration.
+    target_len overrides the pace's shot length (matching a reference's rhythm)."""
     assets = [a for a in assets if a.kind == "photo" or a.duration >= 0.6]
     if not assets:
         raise ValueError("No usable photos or videos found.")
 
-    shot_len = plan.shot_length
+    shot_len = target_len or plan.shot_length
     # score files in parallel (each one is mostly ffmpeg decoding)
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
         list(pool.map(lambda a: score(a, shot_len * plan.speed_for(a.name)), assets))

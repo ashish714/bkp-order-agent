@@ -82,7 +82,8 @@ def _check_space(folder: Path, size: int, name: str) -> None:
 def _state(chat: ReelChat, added: list) -> dict:
     return {"added": added, "files": chat.files(),
             "music": chat.music.name if chat.music else None,
-            "logo": chat.logo.name if chat.logo else None}
+            "logo": chat.logo.name if chat.logo else None,
+            "reference": chat.reference.name if chat.reference else None}
 
 
 @app.post("/api/session/{sid}/upload")

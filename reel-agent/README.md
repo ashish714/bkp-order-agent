@@ -95,6 +95,24 @@ The main CapCut editing tools, driven by a sentence instead of a timeline.
 **Audio**
 - Your music track, fitted and faded. **Keep the clips' own sound** (music turns down under it). Music volume.
 
+**Match a reference video**
+- Upload a video named **reference.mp4** (or `ref.mov`, `reference_2.mp4` …) next to your clips and say
+  **"match the reference"**. Or point at an uploaded file: "use 44v as the reference". The reference is
+  never used as footage.
+- It measures the reference and copies:
+  - **color**: brightness, contrast, saturation and tint (your shots are graded towards it)
+  - **cuts**: where it cuts, so the fast and slow parts of the edit follow it (stretched if your video is a different length)
+  - **length**: its duration (up to 2 minutes)
+  - **mood**: letterbox bars, film grain, vignette, black and white
+  - **music**: its own soundtrack, only when you ask ("with its music"). With the same song and the same
+    length, your cuts land where the reference's do.
+- Ask for just some parts: "match only the colours of the reference", "copy the cuts from the reference".
+  Anything you say yourself wins ("match the reference but make it 60 sec", "… with a warm look").
+  "Don't match the reference" turns it off.
+- Not copied: its exact effects, text, fonts and camera moves (ask for the closest ones by name), or
+  slow motion. With a single clip (smart cuts) only color, length and mood are matched.
+- CLI: `--reference ref.mp4 [--match color,cuts,length,mood,music]`.
+
 **Not possible:** AI-generated footage, removing single objects, voiceover, auto-captions from speech, stickers/emoji, stabilizing shaky footage, keyframing one moment.
 
 Extras that cost render time (effects, drawn transitions, word-by-word text, clip sound, beat sync, styled
@@ -172,6 +190,8 @@ reel-agent <folder> "<description>" [options]
   --font FILE           your brand font (.ttf / .otf)
   --brand-color HEX     override the brand color, e.g. '#1B2A49'
   --keep-all            don't drop blurry shots
+  --reference FILE      match this video's color, cuts, length and mood
+  --match LIST          what to match: color,cuts,length,mood,music
   --dry-run             show the plan and shot list without rendering
   --save-plan FILE      save the plan as JSON...
   --plan FILE           ...edit it by hand, then render from it
@@ -218,6 +238,7 @@ folder + description
    ├─ transitions.py  spin / flip / cube / whip / zoom / glitch / shake drawn with Pillow
    ├─ effects.py   filters, adjustments, effects, timed camera moves (ffmpeg filter strings)
    ├─ backgrounds.py  style scenes (Pillow) + subject cut-out (U2-Net, onnxruntime) composited per shot
+   ├─ reference.py  measure a reference video (cuts, YUV colour stats, bars, grain) and match it
    ├─ overlays.py  draw title / price tag / captions / end card as PNGs (Pillow)
    └─ render.py    ffmpeg: one clip per shot (zoom/pan, look) → xfade chain
                    → overlays → music → MP4 (H.264 + AAC, faststart)

@@ -205,6 +205,10 @@ class EditPlan:
     quality: str = "standard"
     resolution: str = "1080"        # "4k" doubles the size (2160x3840 for a reel); always high quality
 
+    # Match a reference video: which parts to copy (color, cuts, length, mood, music)
+    match: list[str] = field(default_factory=list)
+    reference: str = ""             # uploaded file to use as the reference ("" = the one named reference.*)
+
     def __post_init__(self) -> None:
         self.format = self.format if self.format in FORMATS else "reel"
         self.look = self.look if self.look in LOOKS else "natural"
@@ -229,6 +233,16 @@ class EditPlan:
         if self.resolution == "4k":
             self.quality = "high"
         self.style = norm_style(self.style)
+        aspects = ("color", "cuts", "length", "mood", "music")
+        alias = {"colour": "color", "colors": "color", "colours": "color", "grade": "color", "cut": "cuts",
+                 "pace": "cuts", "rhythm": "cuts", "duration": "length", "audio": "music", "song": "music",
+                 "all": "*", "everything": "*", "style": "*"}
+        match = []
+        for a in ([self.match] if isinstance(self.match, str) else (self.match or [])):
+            a = alias.get(str(a).lower().strip(), str(a).lower().strip())
+            match += ["color", "cuts", "length", "mood"] if a == "*" else [a] if a in aspects else []
+        self.match = list(dict.fromkeys(match))
+        self.reference = str(self.reference or "").strip()[:200]
         self.background = self.background if self.background in BACKGROUNDS else "auto"
         moves = []
         for m in self.moves or []:

@@ -18,7 +18,7 @@ import subprocess
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
@@ -31,6 +31,7 @@ from .plan import CUSTOM_TRANSITIONS, NATIVE_TRANSITIONS, EditPlan
 from .transitions import render_custom
 
 FPS = 30
+MIN_REF_SHOT = 0.4   # shortest average shot when following a reference's cuts
 END_CARD_SECONDS = 2.6
 END_TRANS = 0.4
 MIX = ["slide_left", "zoom_in", "whip_left", "flash", "spin", "push_up", "glitch", "cube_left", "fade"]
@@ -201,8 +202,9 @@ def build_timeline(shots: list[Shot], plan: EditPlan, music: str | None = None,
                     plan.show_end_card, is_cont, audio_clip)
 
 
-def prepare_timeline(assets, plan: EditPlan, music: str | None = None) -> Timeline:
-    """Pick the shots and build the timeline. One clip (or continuous=True) -> smart cuts."""
+def prepare_timeline(assets, plan: EditPlan, music: str | None = None, ref=None) -> Timeline:
+    """Pick the shots and build the timeline. One clip (or continuous=True) -> smart cuts.
+    ref (a reference.RefStyle) with "cuts" in plan.match: cut where the reference cuts."""
     from .media import pick_shots
     from .smartcut import continuous_shots
     usable = [a for a in assets if a.kind == "photo" or a.duration >= 0.6]
@@ -214,6 +216,12 @@ def prepare_timeline(assets, plan: EditPlan, music: str | None = None) -> Timeli
         clip = max(videos, key=lambda a: a.duration)
         shots, clip_start, beats = continuous_shots(clip, plan, music)
         return build_timeline(shots, plan, music, continuous=(clip_start, beats))
+    if ref is not None and "cuts" in plan.match:
+        from .reference import apply_rhythm, rhythm
+        avg = plan.duration / len(rhythm(ref, plan.duration))
+        T = 0.0 if plan.transition == "cut" else _frames(plan.transition_duration) / FPS
+        shots = apply_rhythm(pick_shots(assets, plan, target_len=max(avg, MIN_REF_SHOT)), ref, plan.duration, T)
+        return build_timeline(shots, plan, music)
     return build_timeline(pick_shots(assets, plan), plan, music)
 
 
@@ -412,7 +420,7 @@ def _text_layers(tl: Timeline, plan: EditPlan, tmp: Path, font_path) -> list[tup
 
 # ---------------------------------------------------------------- main
 def render(shots: list[Shot] | Timeline, plan: EditPlan, out_path: str | Path, music: str | None = None,
-           logo: str | None = None, font_path: str | None = None, keep_temp: bool = False) -> Path:
+           logo: str | None = None, font_path: str | None = None, keep_temp: bool = False, ref=None) -> Path:
     if not shutil.which("ffmpeg"):
         raise RenderError("ffmpeg is not installed. Mac: `brew install ffmpeg`. Windows: `winget install ffmpeg`.")
     tl = shots if isinstance(shots, Timeline) else build_timeline(shots, plan, music)
@@ -421,6 +429,11 @@ def render(shots: list[Shot] | Timeline, plan: EditPlan, out_path: str | Path, m
     tmp = Path(tempfile.mkdtemp(prefix="reel_"))
     size = plan.size
     encode.configure(plan)
+    grade = ""      # matching a reference: its colour, then the look, added to every shot in the final pass
+    if ref is not None and "color" in plan.match:
+        final_look = look_and_adjust(plan)
+        plan = replace(plan)                      # don't touch the caller's plan
+        plan.defer_look = True
     render.background_modes = []  # what each shot ended up with (replace / frame), for the chat reply
     try:
         # a. per-shot clips
@@ -467,6 +480,11 @@ def render(shots: list[Shot] | Timeline, plan: EditPlan, out_path: str | Path, m
         render.background_modes = bg_modes
         segs = [d[0] for d in done]
         seg_audio = [d[1] for d in done]
+        if getattr(plan, "defer_look", False):
+            from .reference import color_filter, frame_stats
+            src_stats = frame_stats(segs)
+            grade = "," + (color_filter(src_stats, ref.stats) + "," if src_stats else "") + final_look + ",format=yuv420p"
+            _log(f"matching the colour of {ref.name}")
         _log(f"all shots ready: {time.time() - t0:.1f}s")
         lens = [s.length for s in tl.shots]
 
@@ -562,7 +580,8 @@ def render(shots: list[Shot] | Timeline, plan: EditPlan, out_path: str | Path, m
 
         def src(k: int, L: float, s0: float, e0: float) -> str:
             lab = f"[s{k}]"
-            parts.append(f"[{k}:v]trim=start={s0:.4f}:end={L - e0:.4f},setpts=PTS-STARTPTS,fps={FPS},settb=1/{FPS}{lab}")
+            parts.append(f"[{k}:v]trim=start={s0:.4f}:end={L - e0:.4f},setpts=PTS-STARTPTS,fps={FPS},settb=1/{FPS}"
+                         f"{grade}{lab}")
             return lab
 
         cur = src(0, lens[0], cut_start[0], cut_end[0])
@@ -577,7 +596,7 @@ def render(shots: list[Shot] | Timeline, plan: EditPlan, out_path: str | Path, m
                 acc += Li
             elif kind in CUSTOM_TRANSITIONS:
                 tcl = f"[tc{i}]"
-                parts.append(f"[{tc_idx[i]}:v]fps={FPS},setpts=PTS-STARTPTS,settb=1/{FPS}{tcl}")
+                parts.append(f"[{tc_idx[i]}:v]fps={FPS},setpts=PTS-STARTPTS,settb=1/{FPS}{grade}{tcl}")
                 parts.append(f"{cur}{tcl}{nxt}concat=n=3:v=1:a=0,settb=1/{FPS}{out}")
                 acc += tl.overlaps[i] + Li
             else:

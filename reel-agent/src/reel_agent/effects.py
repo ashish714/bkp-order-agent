@@ -46,6 +46,8 @@ LOOK_FILTERS = {
 
 
 def look_and_adjust(plan: EditPlan) -> str:
+    if getattr(plan, "defer_look", False):   # matching a reference: the grade is added later, after measuring
+        return "null"
     parts = [LOOK_FILTERS[plan.look]]
     if any((plan.brightness, plan.contrast, plan.saturation)):
         parts.append(f"eq=brightness={plan.brightness * 0.25:.3f}:contrast={1 + plan.contrast * 0.5:.3f}"

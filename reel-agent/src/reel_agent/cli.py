@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -24,6 +25,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("-o", "--out", help="Output file (default: <folder>/reel.mp4)")
     ap.add_argument("--music", help="Background music file (mp3/m4a/wav)")
     ap.add_argument("--logo", help="Logo image for the end card (PNG with transparency works best)")
+    ap.add_argument("--reference", help="A video whose colour, cuts, length and mood to match")
+    ap.add_argument("--match", help="What to match from --reference: comma list of color,cuts,length,mood,music "
+                                    "(default: color,cuts,length,mood)")
     ap.add_argument("--font", help="Path to a .ttf/.otf font for your brand")
     ap.add_argument("--brand-color", help="Override brand color, e.g. '#1B2A49'")
     ap.add_argument("--plan", help="Use a saved plan JSON instead of the description")
@@ -52,8 +56,23 @@ def main(argv: list[str] | None = None) -> int:
         overrides["brand_color"] = args.brand_color
     if args.keep_all:
         overrides["drop_blurry"] = False
+    ref = None
+    if args.reference:
+        from .reference import adjust_plan, analyze
+        if args.match:
+            overrides["match"] = [m.strip() for m in args.match.split(",") if m.strip()]
+        elif not plan.match:
+            overrides["match"] = ["color", "cuts", "length", "mood"]
     if overrides:
         plan = EditPlan.from_dict({**plan.to_dict(), **overrides})
+    if args.reference:
+        ref = analyze(args.reference)
+        print(f"Reference: {ref.summary()}")
+        user = {"duration"} if re.search(r"\d+\s*(?:s|sec|secs|seconds|min|mins|minutes?)\b", args.prompt.lower()) else set()
+        plan = adjust_plan(plan, ref, user)
+        if "music" in plan.match and ref.has_audio:
+            args.music = args.reference
+    assets = [a for a in assets if not (args.reference and a.path.resolve() == Path(args.reference).resolve())]
 
     print(f"Planner: {mode}")
     print(json.dumps(plan.to_dict(), indent=2, ensure_ascii=False))
@@ -61,7 +80,7 @@ def main(argv: list[str] | None = None) -> int:
         Path(args.save_plan).write_text(json.dumps(plan.to_dict(), indent=2, ensure_ascii=False))
 
     print(f"\nScanning {len(assets)} files...")
-    tl = prepare_timeline(assets, plan, args.music)
+    tl = prepare_timeline(assets, plan, args.music, ref=ref)
     shots = tl.shots
     skipped = [a.name for a in assets if a.name not in {s.asset.name for s in shots}]
     if tl.continuous:
@@ -82,7 +101,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     out = Path(args.out) if args.out else folder / "reel.mp4"
     t0 = time.time()
-    render(tl, plan, out, music=args.music, logo=args.logo, font_path=args.font)
+    render(tl, plan, out, music=args.music, logo=args.logo, font_path=args.font, ref=ref)
     print(f"\nDone in {time.time() - t0:.0f}s -> {out}")
     return 0
 
