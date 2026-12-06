@@ -289,7 +289,7 @@ class ReelChat:
             if re.search(r"\bshorter\b", m):
                 changes["duration"] = max(6.0, dur * 0.7)
             elif re.search(r"\blonger\b", m):
-                changes["duration"] = min(60.0, dur * 1.4)
+                changes["duration"] = min(120.0, dur * 1.4)
         for name in self.files():
             stem = re.escape(Path(name).stem.lower())
             if re.search(rf"\b(remove|drop|delete|without|skip)\b.*\b{stem}\b", m):

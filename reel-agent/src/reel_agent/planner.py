@@ -62,7 +62,7 @@ MOVE_WORDS = [  # most specific first: an earlier match claims its words
 ]
 _TIME = (r"(?:\b(?:at|@|around|on|from)\s*(?:the\s*)?(?:(\d{1,2}):(\d{2})|(\d{1,3}(?:\.\d+)?)\s*"
          r"(?:s|sec|secs|second|seconds)?\b)(?:\s*mark)?)")
-_FOR = r"\bfor\s+(\d{1,2}(?:\.\d+)?)\s*(?:s|sec|secs|second|seconds)\b"
+_FOR = r"\bfor\s+(\d{1,3}(?:\.\d+)?)\s*(?:s|sec|secs|second|seconds)\b"
 
 STYLE_WORDS = [
     ("sunset_city", r"\bgta\s*(?:6|vi|v|5)?\b|grand theft|vice city|los santos|miami", True),
@@ -151,8 +151,9 @@ def simple_fields(prompt: str) -> dict:
         plan["moves"] = moves
     if re.search(r"no (?:camera )?moves|remove (?:the |all )?(?:camera )?moves", p):
         plan["moves"] = []
-    timed = re.findall(r"(?:at|@|around)\s*(?:the\s*)?(\d{1,2}(?:\.\d)?)\s*(?:s|sec|secs|second|seconds)?\b(?:\s*mark)?", p)
-    p_dur = re.sub(r"(?:at|@|around)\s*(?:the\s*)?\d{1,2}(?:\.\d)?\s*(?:s|sec|secs|second|seconds)?\b(?:\s*mark)?", " ", p)
+    # remove "at 12s" / "at 1:05" first, so those times aren't read as the video length
+    p_dur = re.sub(r"(?:at|@|around)\s*(?:the\s*)?(?:\d{1,2}:\d{2}|\d{1,3}(?:\.\d)?)\s*(?:s|sec|secs|second|seconds)?\b"
+                   r"(?:\s*mark)?", " ", p)
 
     if re.search(r"\b(16:9|youtube|landscape|horizontal)\b", p):
         plan["format"] = "youtube"
@@ -163,11 +164,15 @@ def simple_fields(prompt: str) -> dict:
     elif re.search(r"\b(9:16|reels?|tiktok|shorts|vertical|story)\b", p):
         plan["format"] = "reel"
 
-    m = re.search(r"(\d{1,2})\s*(?:-|\s)?\s*(s|sec|secs|second|seconds)\b", p_dur)
-    if m:
+    words = {"one": 1, "two": 2, "a": 1, "half a": 0.5}
+    mins = re.search(r"\b(\d(?:\.\d+)?|one|two|a|half a)\s*(?:-|\s)?\s*(?:min|mins|minute|minutes)\b"
+                     r"(?:\s*(?:and\s*)?(\d{1,2})\s*(?:s|sec|secs|second|seconds)\b)?", p_dur)
+    m = re.search(r"\b(\d{1,3})\s*(?:-|\s)?\s*(s|sec|secs|second|seconds)\b", p_dur)
+    if mins:
+        n = mins.group(1)
+        plan["duration"] = float(words.get(n, n) if n in words else n) * 60 + float(mins.group(2) or 0)
+    elif m:
         plan["duration"] = float(m.group(1))
-    elif re.search(r"\b(1|one)\s*(min|minute)\b", p_dur):
-        plan["duration"] = 60.0
 
     looks = {
         "bleach_bypass": r"bleach[- ]?bypass",
@@ -304,7 +309,7 @@ def simple_fields(prompt: str) -> dict:
         plan["transition"] = "mixed"
     # a transition with a time in its own sentence/clause goes on that cut; one without is the default
     bounds = [0] + [m.end() for m in re.finditer(r"[,;!\n]|\.(?!\d)|\band\b|\bthen\b", p)] + [len(p)]
-    time_re = r"(?:at|@|around)\s*(?:the\s*)?(\d{1,2}(?:\.\d)?)\s*(?:s|sec|secs|second|seconds)?\b"
+    time_re = r"(?:at|@|around)\s*(?:the\s*)?(\d{1,3}(?:\.\d)?)\s*(?:s|sec|secs|second|seconds)?\b"
     cuts, default = [], None
     for a, b, n in tr_found:
         lo = max(x for x in bounds if x <= a)
@@ -396,7 +401,7 @@ PLAN_SCHEMA = {
     "type": "object",
     "properties": {
         "format": {"type": "string", "enum": list(FORMATS)},
-        "duration": {"type": "number", "description": "Montage length in seconds, 5-90. Reels default 15."},
+        "duration": {"type": "number", "description": "Montage length in seconds, 5-120 (2 minutes max). Reels default 15."},
         "look": {"type": "string", "enum": list(LOOKS), "description": "Color filter."},
         "transition": {**_TRANSITION_ENUM, "description":
                        "Default transition for every cut. 'mixed' varies them (slide, zoom, whip, flash, spin...). "

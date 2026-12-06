@@ -101,6 +101,7 @@ STYLE_ALIASES = {"gta": "sunset_city", "gta_6": "sunset_city", "gta6": "sunset_c
                  "halloween": "horror", "galaxy": "space", "cosmic": "space", "pastel": "dreamy"}
 BACKGROUNDS = ("auto", "keep", "replace", "frame")
 QUALITIES = ("standard", "high")
+MAX_DURATION = 120.0                # seconds of montage (2 minutes); the end card adds ~2 s
 RESOLUTIONS = ("1080", "4k")
 
 PACES = ("slow", "medium", "fast")
@@ -209,7 +210,7 @@ class EditPlan:
         self.look = self.look if self.look in LOOKS else "natural"
         self.transition = norm_transition(self.transition)
         self.pace = self.pace if self.pace in PACES else "medium"
-        self.duration = float(min(max(_num(self.duration, 15), 5.0), 90.0))
+        self.duration = float(min(max(_num(self.duration, 15), 5.0), MAX_DURATION))
         self.transition_duration = float(min(max(_num(self.transition_duration, 0.5), 0.2), 1.2))
         self.speed = float(min(max(_num(self.speed, 1), 0.25), 10.0))
         self.speed_ramp = norm_ramp(self.speed_ramp)

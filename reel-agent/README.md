@@ -199,7 +199,7 @@ A plan file looks like this (every field is optional):
 }
 ```
 
-`duration` is the length of the montage. The end card adds about 2 seconds.
+`duration` is the length of the montage: 5 to 120 seconds (2 minutes max; say "2 min", "1 min 30 sec" or "90s"). The video can only be as long as your footage allows. The end card adds about 2 seconds.
 
 ## How it works
 
