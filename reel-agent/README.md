@@ -133,6 +133,9 @@ While a video renders, the Terminal shows progress lines like `[reel] shot 3/9 â
 A typical Reel takes 1â€“3 minutes; many 4K clips plus drawn transitions and effects take longer.
 
 Uploads and renders are saved in `~/.reel-agent/sessions/` (change it with `REEL_AGENT_DATA`).
+Files up to **5 GB each** can be uploaded (change it with `REEL_AGENT_MAX_UPLOAD_MB`). They're written straight to
+disk as they arrive, with a progress bar, so big 4K videos don't fill your computer's memory. The app checks there's
+enough free disk space first.
 
 ## Two modes
 

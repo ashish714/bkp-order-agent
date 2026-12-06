@@ -9,13 +9,14 @@ Each browser tab gets its own session folder under REEL_AGENT_DATA
 from __future__ import annotations
 
 import os
+import shutil
 from contextlib import asynccontextmanager
 import threading
 import uuid
 from dataclasses import asdict
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
@@ -24,7 +25,9 @@ from ..chat import ReelChat
 
 HERE = Path(__file__).parent
 DATA = Path(os.environ.get("REEL_AGENT_DATA", Path.home() / ".reel-agent" / "sessions"))
-MAX_UPLOAD_MB = int(os.environ.get("REEL_AGENT_MAX_UPLOAD_MB", "500"))
+MAX_UPLOAD_MB = int(os.environ.get("REEL_AGENT_MAX_UPLOAD_MB", "5120"))   # 5 GB per file
+CHUNK = 4 * 1024 * 1024
+SPARE_DISK = 1024 ** 3        # keep 1 GB free for renders
 
 @asynccontextmanager
 async def _lifespan(app):
@@ -63,19 +66,80 @@ def new_session() -> dict:
     return {"session": sid, "mode": _sessions[sid].mode}
 
 
-@app.post("/api/session/{sid}/upload")
-async def upload(sid: str, files: list[UploadFile] = File(...)) -> dict:
-    chat = _get(sid)
-    added = []
-    for f in files:
-        data = await f.read()
-        if len(data) > MAX_UPLOAD_MB * 1024 * 1024:
-            raise HTTPException(413, f"{f.filename} is larger than {MAX_UPLOAD_MB} MB.")
-        kind = chat.add_file(f.filename or "file", data)
-        added.append({"name": f.filename, "kind": kind})
+def _limit_text() -> str:
+    return f"{MAX_UPLOAD_MB / 1024:g} GB" if MAX_UPLOAD_MB >= 1024 else f"{MAX_UPLOAD_MB} MB"
+
+
+def _check_space(folder: Path, size: int, name: str) -> None:
+    if size > MAX_UPLOAD_MB * 1024 * 1024:
+        raise HTTPException(413, f"{name} is larger than {_limit_text()}.")
+    free = shutil.disk_usage(folder).free
+    if size and free - size < SPARE_DISK:
+        raise HTTPException(507, f"Not enough free disk space for {name} "
+                                 f"({size / 1024 ** 3:.1f} GB needed, {free / 1024 ** 3:.1f} GB free).")
+
+
+def _state(chat: ReelChat, added: list) -> dict:
     return {"added": added, "files": chat.files(),
             "music": chat.music.name if chat.music else None,
             "logo": chat.logo.name if chat.logo else None}
+
+
+@app.post("/api/session/{sid}/upload")
+async def upload(sid: str, files: list[UploadFile] = File(...)) -> dict:
+    """Multipart upload of one or more files, copied to disk in pieces (never all in memory)."""
+    chat = _get(sid)
+    added = []
+    for f in files:
+        name = f.filename or "file"
+        path, kind = chat.upload_target(name)
+        _check_space(path.parent, f.size or 0, name)
+        part = path.with_name(path.name + ".part")
+        written = 0
+        with open(part, "wb") as out:
+            while chunk := await f.read(CHUNK):
+                written += len(chunk)
+                if written > MAX_UPLOAD_MB * 1024 * 1024:
+                    out.close()
+                    part.unlink(missing_ok=True)
+                    raise HTTPException(413, f"{name} is larger than {_limit_text()}.")
+                out.write(chunk)
+        part.replace(path)
+        chat.register(path, kind)
+        added.append({"name": path.name, "kind": kind})
+    return _state(chat, added)
+
+
+@app.put("/api/session/{sid}/file")
+async def upload_stream(sid: str, request: Request, name: str = Query(...)) -> dict:
+    """One file as the raw request body, written straight to disk as it arrives (for big videos)."""
+    chat = _get(sid)
+    path, kind = chat.upload_target(name)
+    size = int(request.headers.get("content-length") or 0)
+    _check_space(path.parent, size, name)
+    part = path.with_name(path.name + ".part")
+    written = 0
+    try:
+        with open(part, "wb") as out:
+            async for chunk in request.stream():
+                written += len(chunk)
+                if written > MAX_UPLOAD_MB * 1024 * 1024:
+                    raise HTTPException(413, f"{name} is larger than {_limit_text()}.")
+                out.write(chunk)
+    except BaseException:
+        part.unlink(missing_ok=True)          # cancelled or too big: don't leave half a file behind
+        raise
+    if size and written != size:
+        part.unlink(missing_ok=True)
+        raise HTTPException(400, f"{name} didn't finish uploading. Try again.")
+    part.replace(path)
+    chat.register(path, kind)
+    return _state(chat, [{"name": path.name, "kind": kind}])
+
+
+@app.get("/api/limits")
+def limits() -> dict:
+    return {"max_upload_mb": MAX_UPLOAD_MB}
 
 
 @app.post("/api/session/{sid}/chat")

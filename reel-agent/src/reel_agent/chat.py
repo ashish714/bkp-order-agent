@@ -154,22 +154,27 @@ class ReelChat:
         self.timeline: Timeline | None = None
 
     # ---------------------------------------------------------------- files
-    def add_file(self, name: str, data: bytes) -> str:
-        """Save an upload. Audio becomes the music track, logo*.png the end-card logo."""
+    def upload_target(self, name: str) -> tuple[Path, str]:
+        """Where an upload goes and what it is. Audio = music track, logo*.png = end-card logo."""
         safe = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(name).name).strip("._") or "file"
         ext = Path(safe).suffix.lower()
         if ext in AUDIO_EXT:
-            path = self.extras_dir / safe
+            return self.extras_dir / safe, "music"
+        if safe.lower().startswith("logo"):
+            return self.extras_dir / safe, "logo"
+        return self.media_dir / safe, "media"
+
+    def register(self, path: Path, kind: str) -> None:
+        if kind == "music":
             self.music = path
-            kind = "music"
-        elif safe.lower().startswith("logo"):
-            path = self.extras_dir / safe
+        elif kind == "logo":
             self.logo = path
-            kind = "logo"
-        else:
-            path = self.media_dir / safe
-            kind = "media"
+
+    def add_file(self, name: str, data: bytes) -> str:
+        """Save an upload held in memory (small files; the web app streams big ones to disk)."""
+        path, kind = self.upload_target(name)
         path.write_bytes(data)
+        self.register(path, kind)
         return kind
 
     def files(self) -> list[str]:

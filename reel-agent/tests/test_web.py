@@ -42,3 +42,30 @@ def test_bad_session_and_path_traversal(client):
     assert client.post("/api/session/nope/chat", json={"message": "hi"}).status_code == 404
     sid = client.post("/api/session").json()["session"]
     assert client.get(f"/api/session/{sid}/video/..%2F..%2Fetc%2Fpasswd").status_code == 404
+
+
+def test_stream_upload_big_file(client, media_dir, monkeypatch):
+    """Files are written to disk as they arrive; over the limit is refused and leaves nothing behind."""
+    sid = client.post("/api/session").json()["session"]
+    clip = (media_dir / "02_unbox.mp4").read_bytes()
+    r = client.put(f"/api/session/{sid}/file", params={"name": "My Clip (1).mp4"}, content=clip)
+    assert r.status_code == 200 and r.json()["files"] == ["My_Clip_1_.mp4"]
+    big = b"\0" * (40 * 1024 * 1024)              # 40 MB in one request
+    r = client.put(f"/api/session/{sid}/file", params={"name": "big.mov"}, content=big)
+    assert r.status_code == 200
+    path = server._sessions[sid].media_dir / "big.mov"
+    assert path.stat().st_size == len(big)
+    r = client.put(f"/api/session/{sid}/file", params={"name": "song.mp3"}, content=b"x" * 100)
+    assert r.json()["music"] == "song.mp3"
+
+    monkeypatch.setattr(server, "MAX_UPLOAD_MB", 1)
+    r = client.put(f"/api/session/{sid}/file", params={"name": "huge.mov"}, content=b"\0" * (2 * 1024 * 1024))
+    assert r.status_code == 413 and "larger than 1 MB" in r.json()["detail"]
+    r = client.post(f"/api/session/{sid}/upload", files=[("files", ("huge2.mov", b"\0" * (2 * 1024 * 1024)))])
+    assert r.status_code == 413
+    left = [p.name for p in server._sessions[sid].media_dir.iterdir()]
+    assert not any(n.startswith("huge") for n in left), left
+
+
+def test_limits_endpoint(client):
+    assert client.get("/api/limits").json()["max_upload_mb"] == 5120
