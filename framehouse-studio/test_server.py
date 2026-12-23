@@ -88,6 +88,28 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual((body['text'],body['voice_id']),('A new script','v42'))
         self.assertNotIn('release',body)
 
+    @patch('server.request_json')
+    def test_workspace_avatar(self,call):
+        call.return_value={'data':[{'id':'look_1','name':'Studio','status':'completed',
+            'default_voice_id':'voice1','preview_image_url':'private'}],'next_token':'ab+c'}
+        page=server.avatar({'list_private':True})
+        self.assertIn('ownership=private',call.call_args.args[0])
+        self.assertNotIn('preview_image_url',page['looks'][0])
+        server.avatar({'list_private':True,'token':page['next']})
+        self.assertIn('token=ab%2Bc',call.call_args.args[0])
+        call.reset_mock()
+        data=dict(avatar_id='look_1',script='Visit us',format='1280',release='local')
+        with self.assertRaises(ValueError):
+            server.avatar(data)
+        call.assert_not_called()
+        call.return_value={'data':{'video_id':'video1'}}
+        data['authorized']=True
+        self.assertEqual(server.avatar(data),{'job':'video1'})
+        self.assertEqual(call.call_args.args[2],dict(type='avatar',avatar_id='look_1',
+            script='Visit us',aspect_ratio='9:16',resolution='720p'))
+        server.avatar(dict(data,voice_id='voice2'))
+        self.assertEqual(call.call_args.args[2]['voice_id'],'voice2')
+
     def test_timing(self):
         raw=subprocess.check_output(['ffmpeg','-v','error','-f','lavfi','-i','anullsrc=d=17',
             '-c:a','libmp3lame','-f','mp3','-'])

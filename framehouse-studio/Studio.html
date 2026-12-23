@@ -43,8 +43,11 @@ button:disabled{opacity:.5;cursor:wait}summary{cursor:pointer;font-weight:600}de
 <label>Social post<textarea id=caption></textarea></label><button id=copy>Copy post</button> <button class=primary id=media>Add media →</button>
 </div>
 <div class=panel hidden>
-<h2>Upload client media</h2>
-<label><input type=checkbox id=rights> I have permission to use this media for advertising.</label>
+<h2>Choose a presenter</h2>
+<button class=primary id=useSaved>Use my HeyGen avatar →</button>
+<p>For a saved avatar, confirm permission and enter a release reference below. Skip uploads and go to Presenter.</p>
+<label><input type=checkbox id=rights> I have permission to use this media, avatar and voice for advertising.</label>
+<label>Permission record or release reference<input id=release placeholder="Presenter, date and scope"></label>
 <div class=card><label>Speaking video · MP4, MOV or WebM<input type=file id=clip accept="video/*"></label>
 <button class=primary id=extract>Extract audio locally</button>
 <p>Up to 100 MB and 3 minutes. Use one clear speaker. Extraction replaces the voiceover with the full audio track.</p></div>
@@ -52,16 +55,20 @@ button:disabled{opacity:.5;cursor:wait}summary{cursor:pointer;font-weight:600}de
 <strong id=trackLabel></strong><br><audio id=listen hidden controls style="max-width:100%"></audio> <a id=audioDownload hidden>Download audio</a>
 <label>Presenter or brand photo<input type=file id=photo accept="image/*"></label>
 <label>Optional scene photos in order (up to four)<input type=file id=gallery accept="image/*" multiple></label>
-<label>Permission record or release reference<input id=release placeholder="Presenter, date and scope"></label>
 <small>Files stay in this session unless saved. Local previews show still photos with animated text. Use Talking portrait for facial animation.</small>
-<hr><h2>1. Set up the presenter voice</h2>
+<hr><h2>Optional · Clone a voice from a recording</h2>
 <p>For a consenting private adult, use about a minute of their clear speech. Create the voice once with HeyGen. After saving a voice, check its status and confirm consent again for the new script. Charges may apply.</p>
 <label>Voice name<input id=speakerName maxlength=64 placeholder="Client narrator"></label>
 <label><input type=checkbox id=cloneConsent> The speaker explicitly approved voice cloning, provider processing and commercial use for this content.</label>
 <button id=clone>Create voice from audio</button> <button id=voiceStatus>Check voice status</button>
 <p id=voiceState style="overflow-wrap:anywhere"></p>
 <div class=card style="background:#edf7d3">
-<h2>2. Create a talking video</h2>
+<h2 id=talkTitle>Create a talking video</h2>
+<button id=fetchLooks>Load my HeyGen avatars</button>
+<button id=moreLooks hidden>Load more</button>
+<label>Presenter<select id=look><option value="">Uploaded portrait and saved voice</option></select></label>
+<p id=lookNote>Select a HeyGen look to skip photo upload and voice cloning. Target seconds guide the script length.</p>
+<label id=override hidden>Optional HeyGen voice ID<input id=customVoice placeholder="Leave blank for the avatar’s default voice"></label>
 <p id=setup></p>
 <label>Video description<textarea id=brief placeholder="Describe the offer, audience and action you want viewers to take."></textarea></label>
 <label>Target seconds<select id=target><option>15<option>20<option>30<option>45</select></label>
@@ -71,7 +78,7 @@ button:disabled{opacity:.5;cursor:wait}summary{cursor:pointer;font-weight:600}de
 <small id=wordHint></small>
 <label><input type=checkbox id=authorized> The presenter authorized this AI animation and provider upload.</label>
 <button id=produce class=primary>Generate speech &amp; talking video</button>
-<p>Requires a saved voice and portrait. Uses HeyGen credits. Only the new narration goes into this video.</p>
+<p>Uses HeyGen credits. A selected HeyGen avatar speaks the script directly. The uploaded portrait option requires a separate saved voice.</p>
 <div id=finished></div><div id=jobs></div></div>
 <details><summary>Review current script</summary><p id=readback></p></details>
 <button class=primary id=speak>Narrate Script tab only</button> <button id=unlink>Unlink voice</button>
@@ -118,6 +125,7 @@ function persist(){stats();try{localStorage.setItem('framehouse1',JSON.stringify
 function menu(){$('brands').replaceChildren(...db.map((x,i)=>new Option(x.name,i)));$('brands').value=index}
 function snapshot(){return {...Object.fromEntries(fields.map(k=>[k,$(k).value])),text:lines.map(l=>l.value)}}
 function reset(){
+resetLooks()
 generation++;clearTimeout(polling);$('finished').replaceChildren()
 $('target').value=$('duration').value;checkLength()
 
@@ -496,12 +504,62 @@ async function refreshJob(b,j,token,remaining){
 async function submitVideo(image,audio,title){
   const {job}=await api('/avatar',{authorized:true,release:$('release').value,format:$('format').value,
     image:await asData(image),audio:await asData(audio)})
+  watchVideo(job,title)
+}
+function watchVideo(job,title){
   const j={job,title:title||'Talking portrait',status:'Submitted',release:$('release').value}
   ;(client().jobs??=[]).unshift(j)
   store();jobs();clearTimeout(polling);refreshJob(client(),j,++generation,75)
 }
+let nextPage=null,looks=[]
+function resetLooks(){
+  looks=[];nextPage=null
+  $('look').replaceChildren(new Option('Uploaded portrait and saved voice',''))
+  $('customVoice').value='';$('override').hidden=true;$('moreLooks').hidden=true
+  $('lookNote').textContent='Choose a saved avatar to skip photo upload and voice cloning.'
+}
+function loadLooks(more){
+  return locked(async()=>{
+    if(!heyReady)throw Error($('setup').textContent)
+    message('Loading private avatar looks…')
+    const result=await api('/avatar',{list_private:true,token:more?nextPage:null})
+    if(!more)resetLooks()
+    for(const item of result.looks){
+      looks.push(item)
+      const option=new Option(item.name+' · '+item.status+' · '+item.id.slice(-6),item.id)
+      option.disabled=['failed','pending','processing','training'].includes((item.status||'').toLowerCase())
+      $('look').append(option)
+    }
+    nextPage=result.next;$('moreLooks').hidden=!nextPage
+    $('lookNote').textContent=looks.length?'Select your avatar from Presenter.':'No private looks found. Check the workspace for this key and avatar processing status.'
+    message($('lookNote').textContent)
+  })
+}
+$('fetchLooks').onclick=()=>loadLooks(false)
+$('useSaved').onclick=()=>{$('fetchLooks').focus();loadLooks(false)}
+$('moreLooks').onclick=()=>loadLooks(true)
+$('look').onchange=()=>{
+  const item=looks.find(x=>x.id===$('look').value)
+  $('customVoice').value='';$('override').hidden=!item;$('authorized').checked=false
+  $('lookNote').textContent=!item?'Upload a portrait and set up a saved voice.':
+    item.default_voice_id?'Uses the avatar’s default voice. Duration depends on spoken words.':'No default voice listed. Enter an authorized HeyGen voice ID.'
+}
 $('produce').onclick=()=>locked(async()=>{
   if(!heyReady)throw Error($('setup').textContent)
+  const item=looks.find(x=>x.id===$('look').value)
+  if(item){
+    permission()
+    const script=$('speechText').value.trim(),voice_id=$('customVoice').value.trim()
+    if(!$('authorized').checked)throw Error('Confirm permission for the avatar and voice.')
+    if(!script||script.length>3000)throw Error('Enter 1–3000 characters for the presenter.')
+    if(!voice_id&&!item.default_voice_id)throw Error('Enter a HeyGen voice ID for this look.')
+    if(!confirm('Use HeyGen credits to render '+item.name+' with '+(voice_id||'its default voice')+'?\n\n'+script))return
+    message('Submitting your avatar and script…')
+    const {job}=await api('/avatar',{authorized:true,release:$('release').value,format:$('format').value,
+      avatar_id:item.id,script,voice_id})
+    watchVideo(job,item.name+' · '+script.slice(0,38))
+    return
+  }
   const auth=approval(),p=client().speaker,image=attached().image
   const text=$('speechText').value.trim(),duration=+$('target').value
   if(!p||auth.release!==p.release)throw Error('Create a voice for this client and use its matching release reference.')
@@ -520,4 +578,5 @@ $('goTalk').onclick=()=>{tab(2);$('brief').focus()}
 loadBrand(0);persist()
 if(location.hash==='#uploads')tab(2)
 if(location.hash==='#talk')$('goTalk').onclick()
+if(location.hash==='#heygen'){tab(2);$('rights').focus();$('fetchLooks').onclick()}
 </script>

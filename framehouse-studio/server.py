@@ -9,6 +9,7 @@ import tempfile
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
@@ -76,6 +77,13 @@ def avatar(data):
     if not key:
         raise ValueError('Set HEYGEN_API_KEY before launching the helper.')
     headers = {'X-Api-Key': key}
+    if data.get('list_private') is True:
+        params = {'ownership':'private','limit':50}
+        if data.get('token'):
+            params['token'] = data['token']
+        result = request_json(HEY+'avatars/looks?'+urlencode(params),headers)
+        return {'looks':[{k:row.get(k) for k in ('id','name','status','default_voice_id')}
+                         for row in result['data']], 'next':result.get('next_token')}
     if 'job' in data:
         if not re.fullmatch('[a-zA-Z0-9_-]{1,160}', data['job']):
             raise ValueError('Invalid job ID.')
@@ -84,6 +92,17 @@ def avatar(data):
     if data.get('authorized') is not True or not data.get('release','').strip():
         raise ValueError('Presenter authorization required.')
     ratio = {'1280':'9:16','720':'1:1','405':'16:9'}[data['format']]
+    if 'avatar_id' in data:
+        ident = data['avatar_id']
+        script = data.get('script','').strip()
+        if not re.fullmatch('[a-zA-Z0-9_-]{1,160}',ident) or not 1 <= len(script) <= 3000:
+            raise ValueError('Choose an avatar look and enter a script of 1–3000 characters.')
+        body = {'type':'avatar','avatar_id':ident,'script':script,
+                'aspect_ratio':ratio,'resolution':'720p'}
+        if data.get('voice_id'):
+            body['voice_id'] = data['voice_id']
+        result = request_json(HEY+'videos',headers,body)
+        return {'job':result['data']['video_id']}
     image = upload(headers,data['image'],'image')
     audio = upload(headers,data['audio'],'audio')
     value = request_json(HEY+'videos',headers,{'type':'image',
