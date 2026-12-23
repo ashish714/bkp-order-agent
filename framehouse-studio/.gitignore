@@ -1,0 +1,8 @@
+*
+!.gitignore
+!Studio.html
+!server.py
+!test.py
+!test_server.py
+!Start.command
+!README.md

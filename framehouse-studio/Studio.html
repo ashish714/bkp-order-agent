@@ -1,0 +1,337 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Framehouse • Campaign studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f5ef;color:#192e28;font:15px system-ui}header,nav,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{background:#143930;color:white;padding:18px 5%}header strong{margin-right:auto;font-size:22px;letter-spacing:-1px}main{max-width:1200px;margin:auto;padding:24px}h1{font:44px Georgia;margin:16px 0}h2{font-size:19px;margin:0 0 16px}small,p{line-height:1.55;color:#586962}article,aside{background:white;border:1px solid #dee3db;border-radius:20px;padding:24px}section{display:grid;grid-template-columns:1.3fr 1fr;gap:20px}label{display:block;font-weight:600;font-size:13px;margin:13px 0}input,select,textarea,button{font:inherit;color:inherit;border:1px solid #d7dfda;background:white;border-radius:10px;padding:11px;max-width:100%}input:not([type=checkbox]),textarea,label select{display:block;width:100%;margin-top:6px;font-weight:400}textarea{resize:vertical;min-height:78px}button{cursor:pointer;font-weight:600}button:hover,button.active,.primary{background:#174e40;color:white}header select,header button,.lime{color:#17362d;background:#dcf783}nav{margin-bottom:20px}nav button{border:none}aside{text-align:center;background:#e7ebe2}canvas{width:auto;max-width:100%;max-height:500px;border-radius:15px;display:block;margin:0 auto 16px}aside .row{justify-content:center}.row label{flex:1;min-width:120px}hr{border:0;border-top:1px solid #ddd;margin:22px 0}#notice{font-weight:600}input[type=color]{height:42px;padding:4px}[hidden]{display:none!important}@media(max-width:760px){section{display:block}aside{margin-top:16px}main{padding:12px}h1{font-size:34px}}
+
+#stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:16px 0 24px}
+#stats div,.card{padding:14px;background:white;border:1px solid #dae2da;border-radius:14px}
+#stats b{display:block;font-size:23px;letter-spacing:-.7px;margin-top:3px}
+.card{margin:12px 0;background:#f8faf6;overflow-wrap:anywhere}
+.card button{font-size:13px;padding:8px;margin:3px}
+.card p{margin:7px 0}aside{align-self:start;position:sticky;top:12px}
+button:disabled{opacity:.5;cursor:wait}summary{cursor:pointer;font-weight:600}details{margin:16px 0}
+#notice{position:sticky;bottom:12px;background:#e3f3af;border-radius:10px;padding:10px}#notice:empty{display:none}
+@media(max-width:760px){aside{position:static}}
+</style>
+<header><strong>◩ Framehouse</strong><select id=brands aria-label="Saved brands"></select><button id=add>＋ New client</button></header>
+<main><small>PRIVATE WORKSPACE &nbsp; / &nbsp; VIDEO PRODUCTION</small><h1>Agency studio</h1>
+<div id=stats></div>
+<nav><button class=active>01 &nbsp; Client</button><button>02 &nbsp; Script</button><button>03 &nbsp; Media</button><button>04 &nbsp; Schedule</button><button>05 &nbsp; Deliveries</button></nav>
+<section><article>
+<div class=panel>
+<h2>What are you promoting?</h2>
+<label>Business name<input id=brand></label>
+<div class=row><label>Industry or specialty<input id=field></label><label>Location or market<input id=place></label></div>
+<label>Who do you serve?<input id=aud></label>
+<label>Product, service or offer<input id=offer></label>
+<label>One specific benefit or fact<textarea id=fact></textarea></label>
+<label>Call to action, including where to go<input id=cta></label>
+<div class=row><label>Brand accent<input type=color id=accent></label><label>Campaign goal<select id=goal><option>Awareness<option>Bookings<option>Sales<option>Education</select></label></div>
+<details><summary>Client notes &amp; creative direction</summary>
+<label>Contact<input id=contact></label><label>Language for AI scripts<input id=language value=English></label>
+<label>Creative brief for AI<textarea id=direction placeholder="Five product demos, warm conversational tone, one topic per video"></textarea></label></details>
+<div class=row><button class=primary id=make>Write locally →</button><button id=ai>Write with AI</button>
+<label>AI scripts<input type=number id=count min=1 max=12 value=1></label></div>
+<small>Local templates use English. AI sends the business brief to OpenAI and saves the batch in Schedule. API charges may apply.</small>
+</div>
+<div class=panel hidden>
+<h2>Shape your story</h2><p>Each scene gets equal time. Read these lines aloud for your voiceover. Shorten long lines before recording.</p>
+<div id=lines></div><button id=next>Try another hook</button> <button id=sync>Update post from script</button>
+<label>Opening scene to preview<select id=scene><option value=0>Hook<option value=1>Offer<option value=2>Benefit<option value=3>Call to action</select></label>
+<label>Social post<textarea id=caption></textarea></label><button id=copy>Copy post</button> <button class=primary id=media>Add media →</button>
+</div>
+<div class=panel hidden>
+<h2>Put a face to your brand</h2>
+<p>Upload a portrait or product shot and a recording of the approved script. The photo stays still under animated text. Audio sets the video length. Files stay in this session unless you save them. Only use approved media.</p>
+<label><input type=checkbox id=rights> I have permission to use this media for advertising.</label>
+<label>Presenter or brand photo<input type=file id=photo accept="image/*"></label>
+<label>Optional scene photos in order (up to four)<input type=file id=gallery accept="image/*" multiple></label>
+<label>Voiceover<input type=file id=voice accept="audio/*"></label>
+<label>Permission record or release reference<input id=release placeholder="Presenter, date and scope"></label>
+<button id=remember>Save portrait &amp; voice</button> <button id=recall>Load saved media</button> <button id=forget>Forget saved media</button>
+<p><button id=clear>Clear session media</button></p><hr>
+<h2>Talking portrait</h2><p>Use a portrait and the exact recorded script. Sends both to HeyGen for a separate lip-synced video. Provider charges apply. Use only authorized private adult presenters.</p>
+<label><input type=checkbox id=authorized> The presenter authorized this AI animation and provider upload.</label>
+<button id=animate class=primary>Request talking video</button>
+<div id=jobs></div>
+<p id=status></p>
+</div>
+<div class=panel hidden>
+<h2>Campaign planner</h2><p>Plan a release date and track review. Save one draft or add four weekly ideas starting on the selected date.</p>
+<label>Target date<input type=date id=day></label>
+<label>Stage<select id=stage><option>Draft<option>Ready for review<option>Approved<option>Delivered</select></label>
+<button id=save class=primary>Save snapshot</button><button id=month>Plan 4 weeks</button><div id=list></div>
+</div>
+<div class=panel hidden>
+<h2>Delivery center</h2><p>Exports are stored in this browser. Set one fee per job, including any revisions. Download approved work for manual delivery.</p>
+<label>Import finished video or HeyGen download<input id=importVideo type=file accept="video/mp4,video/webm"></label>
+<div id=library></div></div>
+<p id=notice role=status></p></article>
+<aside><div class=row><select id=format aria-label="Video format"><option value=1280>Reels / Shorts · 9:16<option value=720>Square · 1:1<option value=405>Landscape · 16:9</select><select id=duration aria-label="Seconds"><option>15<option selected>20<option>30<option>45</select> sec</div><br>
+<canvas width=720 height=1280 id=screen></canvas>
+<div class=row><button id=play>▶ Preview</button><button class=primary id=render>Export video ↓</button></div>
+<p id=timer></p><a id=result hidden>Download last export</a>
+<small>Keep Chrome visible during export. Use Start.command for MP4 conversion and optional AI services.</small></aside></section></main>
+<script>
+const $=id=>document.getElementById(id), ids='brand field place aud offer fact cta accent goal'.split(' '), fields=[...ids,'contact','language','direction','release','caption','format','duration','day','stage'];
+const demo=['Fern & Clay','Ceramics','Austin','First-time potters','Saturday pottery workshop','Shape a bowl by hand in a small group. All materials included.','Reserve a seat at fern.example','#effb94','Bookings'];
+let db=JSON.parse(localStorage.getItem('framehouse1')||'null')||[{name:demo[0],drafts:[]}],index=0,variant=0,pic=null,sound=null,busy=false;
+function message(t){$('notice').textContent=t}
+function tab(n){document.querySelectorAll('video').forEach(v=>v.pause());document.querySelectorAll('.panel').forEach((p,i)=>p.hidden=i!==n);document.querySelectorAll('nav button').forEach((b,i)=>b.classList.toggle('active',i===n));message('');if(n===3)list();if(n===4)library();if(n===2)jobs()}
+document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>tab(i))
+const lines=['Hook','Offer','Benefit','Call to action'].map(t=>{let l=document.createElement('label'),a=document.createElement('textarea');l.append(t,a);$('lines').append(l);return a})
+function script([name,industry,market,who,product,benefit,action,color,goal],v){
+let hook={Awareness:'Meet '+name+'.',Bookings:'Make time for '+product+'.',Sales:'Looking for '+product+'?',Education:'What should you know about '+industry+'?'}[goal]
+return [[hook,who+', this is for you.',market+' • Discover '+name][v%3],goal==='Bookings'&&v%3===0?name+' • '+market:product+' from '+name+'.',benefit,action]}
+function values(){return ids.map(k=>$(k).value.trim())}
+function write(){let a=script(values(),variant);lines.forEach((l,i)=>l.value=a[i]);$('caption').value=a.join(' ');draw(0)}
+function persist(){stats();try{localStorage.setItem('framehouse1',JSON.stringify(db))}catch{message('Browser storage unavailable. Draft is in memory only.')}}
+function menu(){$('brands').replaceChildren(...db.map((x,i)=>new Option(x.name,i)));$('brands').value=index}
+function snapshot(){return {...Object.fromEntries(fields.map(k=>[k,$(k).value])),text:lines.map(l=>l.value)}}
+function reset(){pic=sound=null;photos=[];$('gallery').value='';$('importVideo').value='';
+document.querySelectorAll('video').forEach(v=>{v.pause();URL.revokeObjectURL(v.src);v.remove()})
+$('authorized').checked=false;$('scene').value='0';$('rights').checked=false;$('photo').value=$('voice').value=$('status').textContent='';$('result').hidden=true;draw(0)}
+function loadBrand(i,d=db[i].current){index=i;client();stats();variant=0;menu();fields.forEach(k=>$(k).value=d?.[k]??({format:'1280',duration:'20',language:'English',stage:'Draft',accent:'#effb94'}[k]||''));if(d)lines.forEach((l,j)=>l.value=d.text[j]);else{ids.forEach((k,j)=>$(k).value=i===0?demo[j]:j===7?'#effb94':j===8?'Awareness':'');if(!i)write();else lines.forEach(l=>l.value='')}reset();tab(0)}
+function store(){let b=db[index];b.current=snapshot();b.name=$('brand').value||'Untitled brand';menu();persist()}
+$('brands').onchange=e=>loadBrand(+e.target.value)
+$('add').onclick=()=>{db.push({name:'Untitled brand',drafts:[]});loadBrand(db.length-1);store();$('brand').focus()}
+$('make').onclick=()=>{if(values().some(x=>!x))return message('Complete each brand field first.');variant=0;write();store();tab(1)}
+$('next').onclick=()=>{lines[0].value=script(values(),++variant)[0];$('caption').value=lines.map(l=>l.value).join(' ');store();draw(0)}
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('caption').value);message('Copied')}catch{$('caption').select();message('Press Command + C to copy.')}}
+$('media').onclick=()=>tab(2)
+$('save').onclick=()=>{db[index].drafts.unshift(snapshot());store();list();message('Snapshot saved.')}
+function list(){$('list').replaceChildren();[...db[index].drafts].sort((a,b)=>a.day.localeCompare(b.day)).forEach(d=>{let p=document.createElement('p'),b=document.createElement('button'),r=document.createElement('button');p.textContent=[d.day||'Undated',d.stage,d.text[0]].join(' · ');b.textContent='Open';b.onclick=()=>{loadBrand(index,d);store();tab(1)};r.textContent='Delete';r.onclick=()=>{if(confirm('Delete snapshot?')){db[index].drafts.splice(db[index].drafts.indexOf(d),1);persist();list()}};let stage=$('stage').cloneNode(true);stage.removeAttribute('id');stage.value=d.stage;stage.onchange=()=>{d.stage=stage.value;persist();list()};$('list').append(p,stage,b,r)})}
+const c=$('screen'),ctx=c.getContext('2d')
+function draw(t){
+let h=+$('format').value;if(c.height!==h)c.height=h
+let i=Math.min(3,Math.floor(4*t)),f=t*4-i,col=$('accent').value
+ctx.fillStyle='#113c35';ctx.fillRect(0,0,720,h)
+let frame=photos[i]||pic;if(frame){let pic=frame;let z=Math.max(720/pic.width,h/pic.height);ctx.drawImage(pic,(720-z*pic.width)/2,(h-z*pic.height)*.24,z*pic.width,z*pic.height);let g=ctx.createLinearGradient(0,0,0,h);g.addColorStop(0,'#000a');g.addColorStop(.3,'#0002');g.addColorStop(.65,'#000b');g.addColorStop(1,'#000e');ctx.fillStyle=g;ctx.fillRect(0,0,720,h)}
+else{ctx.strokeStyle=col+'64';ctx.lineWidth=3;for(let j=0;j<18;j++){ctx.beginPath();ctx.ellipse(520+70*Math.sin(t*6),h*.32,84+j*14,160+j*9,t*2+j*.05,0,7);ctx.stroke()}}
+ctx.fillStyle='white';ctx.font='bold 25px system-ui';ctx.fillText($('brand').value,44,59,520);ctx.fillText('0'+(i+1)+' / 04',575,59)
+let size=h>800?72:h>500?56:40,rows
+do{ctx.font='bold '+size+'px system-ui';rows=[''];for(let w of (lines[i].value||$('offer').value||'Your story starts here').split(/\s+/)){let a=(rows.at(-1)+' '+w).trim();if(ctx.measureText(a).width>630&&rows.at(-1))rows.push(w);else rows[rows.length-1]=a}if(rows.length*size*1.12<h*.51||size<=14)break;size-=2}while(true)
+let y=h*.84-(rows.length-1)*size*1.12+20*Math.max(0,1-f*5)
+ctx.fillStyle=col;ctx.fillRect(44,y-size-14,75,7);ctx.fillStyle=i===3?col:'white';rows.forEach((r,j)=>ctx.fillText(r,44,y+j*size*1.12,630))
+ctx.fillStyle=col;ctx.fillRect(0,h-9,720*t,9)
+$('timer').textContent=Math.round(t*seconds())+' / '+Math.round(seconds())+' sec • '+(sound?'Recorded narration':'Silent')
+}
+function seconds(){return sound?.duration||+$('duration').value}
+let ac,photos=[]
+$('clear').onclick=reset
+$('rights').onchange=()=>{if(!$('rights').checked)reset()}
+$('gallery').onchange=async e=>{
+  photos=[]
+  if(!$('rights').checked){e.target.value='';return message('Confirm permission first.')}
+  const files=[...e.target.files].slice(0,4)
+  try{
+    let imgs=await Promise.all(files.map(f=>createImageBitmap(f)))
+    if(e.target.files[0]===files[0]){photos=imgs;draw(0);message(imgs.length+' scene photos loaded for this session.')}
+  }catch{message('Could not read these photos. Try JPEG or PNG.')}
+}
+for(let k of ['photo','voice'])$(k).onchange=async e=>{
+let file=e.target.files[0];if(!file)return;$('authorized').checked=false;if(!$('rights').checked){e.target.value='';return message('Confirm permission before adding media.')}
+try{if(k==='photo'){let img=await createImageBitmap(file);if(e.target.files[0]===file)pic=img}
+else{ac??=new AudioContext();let buf=await ac.decodeAudioData(await file.arrayBuffer());if(e.target.files[0]===file)sound=buf}
+draw(0);message('Media ready.')}catch{e.target.value='';if(k==='photo')pic=null;else sound=null;message('Could not read this file. Try JPEG or MP3.')}}
+document.oninput=e=>{if(e.target.id==='brands'||e.target.type==='file'||busy)return;store();draw(+$('scene').value/4+.1)}
+async function run(exporting){
+if(busy)return;if(lines.some(l=>!l.value.trim()))return message('Write all four scenes first.')
+busy=true;message('');let rec,src,stream,parts=[],controls=document.querySelectorAll('input,select,button,textarea');controls.forEach(b=>b.disabled=true)
+try{draw(0);if(sound){await ac.resume();src=ac.createBufferSource();src.buffer=sound}
+if(exporting){stream=c.captureStream(30);if(src){let dest=ac.createMediaStreamDestination();src.connect(dest);stream.addTrack(dest.stream.getAudioTracks()[0])}
+let mimeType=['video/mp4','video/webm'].find(m=>MediaRecorder.isTypeSupported(m));rec=new MediaRecorder(stream,{mimeType});rec.ondataavailable=e=>parts.push(e.data);rec.start()}
+else if(src)src.connect(ac.destination)
+src?.start();let start=performance.now();await new Promise(done=>{function frame(){let t=Math.min(1,(performance.now()-start)/(seconds()*1000));draw(t);if(t>=1)done();else requestAnimationFrame(frame)}frame()})
+if(rec){await new Promise(done=>{rec.onstop=done;rec.stop()});let blob=new Blob(parts,{type:rec.mimeType})
+if(!blob.size)throw Error('No frames recorded')
+let warning=''
+if(hosted){try{blob=await api('/mp4',blob)}catch{warning='MP4 conversion unavailable. Original kept. '}}
+download(blob,$('brand').value);try{await archive(blob)}catch{message('Export downloaded but browser storage failed. Keep your download.');return}message(warning+'Export saved in Deliveries.')}
+}catch(err){message('Playback or export failed. '+err.message)}finally{stream?.getTracks().forEach(t=>t.stop());controls.forEach(b=>b.disabled=false);busy=false}}
+$('play').onclick=()=>run(false);$('render').onclick=()=>run(true);
+const hosted=location.origin==='http://127.0.0.1:8765'
+const uid=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('')
+for(const b of db)b.id??=uid()
+function client(){let b=db[index];b.id??=uid();return b}
+function stats(){
+  const all=db.flatMap(b=>b.items||[]),money=n=>'$'+(n/100).toFixed(2)
+  let received=0,cost=0,balance=0
+  for(const item of all){
+    received+=item.paid;cost+=item.cost;balance+=Math.max(0,item.fee-item.paid)
+  }
+  $('stats').replaceChildren()
+  for(const [name,value] of Object.entries({'Client profiles':db.length,'In review':all.filter(a=>a.phase==='Review').length,'Delivered':all.filter(a=>a.phase==='Delivered').length,'Received':money(received),'Outstanding':money(balance),'Paid less costs':money(received-cost)})){
+    let box=document.createElement('div'),b=document.createElement('b')
+    b.textContent=value;box.append(name,b);$('stats').append(box)
+  }
+}
+async function api(path,body){
+  if(!hosted)throw Error('Start the local helper with Start.command and use its browser tab.')
+  let r=await fetch(path,{method:'POST',headers:{'X-Studio':'FRAMEHOUSE_SESSION'},body:body instanceof Blob?body:JSON.stringify(body)})
+  if(!r.ok)throw Error((await r.json()).error||'Request failed')
+  return path==='/mp4'?r.blob():r.json()
+}
+async function locked(task){
+  if(busy)return
+  busy=true;let controls=document.querySelectorAll('button,select,input,textarea')
+  controls.forEach(b=>b.disabled=true)
+  try{await task()}catch(e){message(e.message)}finally{busy=false;controls.forEach(b=>b.disabled=false)}
+}
+$('sync').onclick=()=>{$('caption').value=lines.map(l=>l.value).join(' ');store()}
+function plan(ads,interval){
+  let start=new Date(($('day').value||new Date().toLocaleDateString('sv-SE'))+'T12:00:00Z')
+  let drafts=ads.map(({text,caption},i)=>({...snapshot(),stage:'Draft',text,caption,
+      day:new Date(start.getTime()+i*interval*86400000).toISOString().slice(0,10)}))
+  client().drafts.unshift(...drafts);store();tab(3);message('Added '+drafts.length+' drafts. Open a draft to edit.')
+}
+$('month').onclick=()=>{
+  if(values().some(v=>!v))return message('Complete the client brief first.')
+  let [brand,industry,market,who,offer,fact,cta]=values()
+  let scripts=[
+    ['Hello, '+market+'!', 'We’re '+brand+'. We offer '+offer+'.',fact,cta],
+    ['Is '+offer+' right for you?', 'Here’s what to expect at '+brand+'.',fact,cta],
+    ['One detail worth knowing about '+offer+'.',fact,'Find us at '+brand+' in '+market+'.',cta],
+    [who+', planning your next step?', 'Explore '+offer+' with '+brand+'.',fact,cta]]
+  plan(scripts.map(text=>({text,caption:text.join(' ')})),7)
+}
+$('ai').onclick=()=>locked(async()=>{
+  if(values().some(v=>!v)||!$('count').checkValidity()||!+$('count').value)throw Error('Complete the brief and choose 1–12 scripts.')
+  if(!confirm('Send this brief to OpenAI for a paid script batch?'))return
+  message('Writing scripts…')
+  let data=snapshot(),input={count:+$('count').value}
+  for(const k of [...ids,'direction','language','duration'])input[k]=data[k]
+  let {ads}=await api('/scripts',input)
+  plan(ads,Math.max(1,Math.floor(28/ads.length)))
+})
+function vault(method,key,value){
+  return new Promise((resolve,reject)=>{
+    const open=indexedDB.open('framehouse-files',1)
+    open.onupgradeneeded=()=>open.result.createObjectStore('media')
+    open.onerror=()=>reject(open.error)
+    open.onsuccess=()=>{
+      const conn=open.result,tx=conn.transaction('media',method==='get'?'readonly':'readwrite')
+      const files=tx.objectStore('media')
+      const op=method==='put'?files.put(value,key):files[method](key)
+      tx.oncomplete=()=>{conn.close();resolve(op.result)}
+      tx.onabort=()=>{conn.close();reject(tx.error)}
+    }
+  })
+}
+function attached(){
+  return {image:$('photo').files[0],audio:$('voice').files[0]}
+}
+function permission(){
+  if(!$('rights').checked||!$('release').value.trim())throw Error('Confirm media permission and enter the release reference.')
+}
+$('remember').onclick=()=>locked(async()=>{
+  permission();let media=attached()
+  if(!media.image&&!media.audio)throw Error('Choose media first.')
+  if(!confirm('Replace the saved media for this client on this browser profile?'))return
+  store();await vault('put',client().id,{...media,release:$('release').value});message('Saved locally.')
+})
+$('forget').onclick=()=>locked(async()=>{
+  if(!confirm('Remove this client’s saved media and clear session media?'))return
+  await vault('delete',client().id);reset();message('Media removed. Exported videos are separate.')
+})
+$('recall').onclick=()=>locked(async()=>{
+  if(!$('rights').checked)throw Error('Confirm permission first.')
+  let media=await vault('get',client().id)
+  if(!media)throw Error('No media saved for this client.')
+  reset();$('rights').checked=true;$('release').value=media.release
+  for(let [key,file] of [['photo',media.image],['voice',media.audio]])if(file){
+    let dt=new DataTransfer();dt.items.add(file);$(key).files=dt.files
+    await $(key).onchange({target:$(key)})
+  }
+  store()
+})
+function asData(file){
+  return new Promise((resolve,reject)=>{let r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.readAsDataURL(file)})
+}
+function button(label,handler){
+  let b=document.createElement('button');b.textContent=label;b.onclick=handler;return b
+}
+function card(parent,title){
+  let d=document.createElement('div'),h=document.createElement('strong')
+  d.className='card';h.textContent=title;d.append(h,document.createElement('p'));$(parent).append(d);return d
+}
+$('animate').onclick=()=>locked(async()=>{
+  permission();let {image,audio}=attached()
+  if(!$('authorized').checked||!image||!audio)throw Error('Confirm AI consent and attach the photo and recorded narration.')
+  if(!hosted)throw Error('Use Start.command to enable HeyGen.')
+  if(!confirm('Send the selected photo and recording to HeyGen and spend provider credits?'))return
+  message('Requesting video…')
+  let {job}=await api('/avatar',{authorized:true,release:$('release').value,format:$('format').value,
+      image:await asData(image),audio:await asData(audio)})
+  ;(client().jobs??=[]).unshift({job,title:$('offer').value,status:'Submitted',release:$('release').value})
+  store();jobs();message('Request submitted. Check status below.')
+})
+function jobs(){
+  $('jobs').replaceChildren()
+  for(const j of client().jobs||[]){
+    let d=card('jobs',j.title+' · '+j.status)
+    d.append(button('Check status',()=>locked(async()=>{
+      let {status,url}=await api('/avatar',{job:j.job});j.status=status;persist();jobs()
+      if(url&&new URL(url).protocol==='https:'){
+        let link=document.createElement('a');link.href=url;link.target='_blank';link.rel='noopener noreferrer'
+        link.textContent='Open video for '+j.title;$('jobs').prepend(link)
+        message('Download the result and import it under Deliveries.')
+      }else message(status)
+    })))
+  }
+}
+function download(blob,name){
+  if(!blob)throw Error('File unavailable in this browser.')
+  let a=$('result');if(a.href)URL.revokeObjectURL(a.href)
+  a.href=URL.createObjectURL(blob);a.download=name+(blob.type.includes('mp4')?'.mp4':blob.type.includes('text')?'.txt':'.webm')
+  a.hidden=false;a.textContent='Download '+a.download;a.click()
+}
+async function archive(blob){
+  let id=uid()
+  await vault('put',id,blob)
+  ;(client().items??=[]).unshift({id,title:$('offer').value||blob.name||'Video',date:new Date().toLocaleDateString(),
+      phase:'Review',fee:0,cost:0,paid:0,notes:'',caption:$('caption').value,script:lines.map(l=>l.value)})
+  store();library()
+}
+$('importVideo').onchange=()=>locked(async()=>{
+  let f=$('importVideo').files[0]
+  if(f){await archive(f);$('importVideo').value='';message('Saved to this client.')}
+})
+function library(){
+  $('library').querySelectorAll('video').forEach(v=>{v.pause();URL.revokeObjectURL(v.src)})
+  $('library').replaceChildren()
+  let items=client().items||[]
+  if(!items.length)$('library').textContent='No videos yet. Export or import a video to begin.'
+  for(const item of items){
+    let d=card('library',item.title+' · '+item.date+' · '+item.phase)
+    let row=document.createElement('div');row.className='row'
+    for(const [key,label] of [['fee','Fee $'],['paid','Received $'],['cost','Cost $'],['notes','Approval, delivery date or revision notes']]){
+      let l=document.createElement('label'),el=document.createElement('input')
+      if(key!=='notes'){el.type='number';el.min=0;el.step=.01;el.value=item[key]/100}
+      else el.value=item.notes
+      el.oninput=e=>{e.stopPropagation();if(el.checkValidity()){item[key]=key==='notes'?el.value:Math.round(+el.value*100);persist()}}
+      l.append(label,el);row.append(l)
+    }
+    d.append(row)
+    let phase=document.createElement('select')
+    for(let p of ['Review','Revision','Approved','Delivered'])phase.add(new Option(p,p))
+    phase.value=item.phase
+    phase.onchange=()=>{
+      if(phase.value==='Delivered'&&item.phase!=='Approved'){phase.value=item.phase;return message('Record approval before marking delivery.')}
+      item.phase=phase.value;persist();library()
+    }
+    d.append(phase,button('Review',()=>locked(async()=>{
+      let player=d.querySelector('video')
+      if(player){player.pause();URL.revokeObjectURL(player.src);player.remove();return}
+      player=document.createElement('video');player.controls=true;player.style.cssText='width:100%;max-height:360px'
+      player.src=URL.createObjectURL(await vault('get',item.id));d.append(player)
+    })),button('Video ↓',()=>locked(async()=>download(await vault('get',item.id),item.title))),
+      button('Script & post ↓',()=>download(new Blob([item.caption,'\n\n',item.script.join('\n')],{type:'text/plain'}),item.title)),
+      button('Remove',()=>locked(async()=>{
+        if(!confirm('Delete this export and its accounting record?'))return
+        await vault('delete',item.id);items.splice(items.indexOf(item),1);persist();library()
+      })))
+  }
+}
+
+loadBrand(0);persist()
+</script>
