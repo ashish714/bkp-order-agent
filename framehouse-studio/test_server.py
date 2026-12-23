@@ -47,6 +47,47 @@ class ProviderTests(unittest.TestCase):
             handler.do_POST()
             err.assert_called_once_with(403)
 
+    def test_extract(self):
+        import io
+        import wave
+        command = ['ffmpeg','-v','error','-f','lavfi','-i','color=green:size=160x120:duration=2']
+        out = ['-c:v','libx264','-movflags','frag_keyframe+empty_moov','-f','mp4','-']
+        silent = subprocess.check_output(command + out)
+        with self.assertRaises(ValueError):
+            server.extract(silent)
+        clip = subprocess.check_output(command + ['-f','lavfi','-i','anullsrc=d=2','-c:a','aac'] + out)
+        with wave.open(io.BytesIO(server.extract(clip))) as track:
+            self.assertEqual(track.getnchannels(),1)
+            self.assertEqual(track.getframerate(),44100)
+            self.assertAlmostEqual(track.getnframes()/44100,2,delta=.1)
+
+    @patch('server.urlopen')
+    @patch('server.request_json')
+    def test_voice(self,call,network):
+        auth = dict(consent=True,release='local-only')
+        for action in ('create','speak'):
+            with self.assertRaises(ValueError):
+                server.voice(dict(action=action))
+        call.assert_not_called()
+        call.side_effect=[{'data':{'asset_id':'sample'}},{'data':{'voice_id':'v42'}},
+                          {'data':{'status':'PENDING'}},{'data':{'status':'ACTIVE'}},
+                          {'data':{'status':'ACTIVE'}}]
+        result=server.voice(dict(auth,action='create',sample='data:audio/wav;base64,QQ==',name='Test'))
+        self.assertEqual(result['id'],'v42')
+        self.assertNotIn('release',call.call_args.args[2])
+        request=dict(auth,action='speak',id='v42',text='A new script')
+        with self.assertRaises(ValueError):
+            server.voice(request)
+        network.assert_not_called()
+        self.assertEqual(server.voice(dict(action='status',id='v42'))['status'],'ACTIVE')
+        response=network.return_value.__enter__.return_value
+        response.headers.get_content_type.return_value='audio/mpeg'
+        response.read.return_value=b'mocked'
+        self.assertEqual(server.voice(request),b'mocked')
+        body=json.loads(network.call_args.args[0].data)
+        self.assertEqual((body['text'],body['voice_id']),('A new script','v42'))
+        self.assertNotIn('release',body)
+
     def test_mp4(self):
         for codec,fmt in [('libvpx','webm'),('libx264','mp4')]:
             command=['ffmpeg','-v','error','-f','lavfi','-i','color=green:size=320x240:duration=1','-c:v',codec]

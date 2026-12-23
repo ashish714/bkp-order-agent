@@ -24,7 +24,7 @@ let localStorage={getItem(){return null},setItem(){}},location={origin:'file://'
 crypto={getRandomValues(a){a[0]=Math.random()*255;return a}},Option=function(){},
 ctxStub={fillRect(){},beginPath(){},ellipse(){},stroke(){},fillText(){},measureText(s){return {width:s.length*20}}}
 function node(){return {value:'',files:[],append(){},cloneNode(){return node()},removeAttribute(){},
-focus(){},replaceChildren(){},getContext(){return ctxStub},classList:{toggle(){}}}}
+pause(){},focus(){},replaceChildren(){},getContext(){return ctxStub},classList:{toggle(){}}}}
 const nodes={}; IDS.forEach(k=>nodes[k]=node())
 let document={getElementById(k){if(!nodes[k])throw Error(k);return nodes[k]},createElement:node,querySelectorAll(){return []}}
 """.replace('IDS',json.dumps(ids))
@@ -32,8 +32,8 @@ test="""
 if(!lines[0].value || !$('brand').value)throw Error('initialization')
 $('month').onclick()
 if(db[0].drafts.length!==4||new Set(db[0].drafts.map(d=>d.day)).size!==4)throw Error('calendar')
-$('add').onclick()
-if(client().drafts.length || $('brand').value || lines[0].value || pic || sound || photos.length)throw Error('client mix')
+client().speaker={id:'demo',name:'demo',status:'ACTIVE'}; $('add').onclick()
+if(client().speaker || client().drafts.length || $('brand').value || lines[0].value || pic || sound || photos.length)throw Error('client mix')
 $('brand').value='Acme';store();loadBrand(0);loadBrand(1)
 if($('brand').value!=='Acme')throw Error('client save')
 return 'Client workflow passed'

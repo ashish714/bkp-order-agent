@@ -92,6 +92,69 @@ def avatar(data):
     return {'job':value['data']['video_id']}
 
 
+def extract(raw):
+    """Decode the first audio track only. No network or persistent files."""
+    with tempfile.TemporaryDirectory() as folder:
+        src, out = Path(folder)/'clip', Path(folder)/'track.wav'
+        src.write_bytes(raw)
+        try:
+            subprocess.run(['ffmpeg','-nostdin','-v','error','-protocol_whitelist','file',
+                '-format_whitelist','matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,avi',
+                '-i',str(src),'-map','0:a:0','-vn','-ac','1','-ar','44100',
+                '-t','181','-c:a','pcm_s16le',str(out)],timeout=100,check=True,
+                stderr=subprocess.PIPE)
+        except subprocess.CalledProcessError:
+            raise ValueError('Cannot read audio. Choose an MP4, MOV or WebM with a speaking track.')
+        if out.stat().st_size > 180*88200+4096:
+            raise ValueError('Trim the clip to three minutes or less.')
+        if out.stat().st_size < 88200:
+            raise ValueError('Choose a longer recording with clear speech.')
+        return out.read_bytes()
+
+
+def voice(data):
+    key = os.getenv('HEYGEN_API_KEY')
+    if not key:
+        raise ValueError('Set HEYGEN_API_KEY and restart the helper.')
+    headers = {'X-Api-Key':key}
+    endpoint = HEY+'models/audio/voices'
+    action = data.get('action')
+    if action not in ('create','status','speak'):
+        raise ValueError('Invalid voice action.')
+    if action != 'status' and (data.get('consent') is not True or not data.get('release','').strip()):
+        raise ValueError('Explicit permission for voice cloning and this script is required.')
+    if action == 'create':
+        name = data.get('name','').strip()
+        if not 1 <= len(name) <= 64:
+            raise ValueError('Enter a voice name of up to 64 characters.')
+        if not data.get('sample','').startswith(('data:audio/wav;', 'data:audio/x-wav;', 'data:audio/mpeg;')):
+            raise ValueError('Use a WAV or MP3 voice sample.')
+        asset = upload(headers,data['sample'],'audio')
+        result = request_json(endpoint,{**headers,'Idempotency-Key':secrets.token_hex(16)},
+            {'mode':'instant','name':name,'audio':[{'type':'asset_id','asset_id':asset}]})
+        return {'id':result['data']['voice_id'],'status':'PENDING'}
+    ident = data.get('id','')
+    if not re.fullmatch(r'[a-zA-Z0-9_-]{1,160}',ident):
+        raise ValueError('Invalid voice ID.')
+    state = request_json(endpoint+'/'+ident, headers)['data']
+    if action == 'status':
+        return {'status':state['status'],'reason':state.get('failure_reason')}
+    if state['status']!='ACTIVE':
+        raise ValueError('Check voice status. It must be ACTIVE before narration.')
+    text = data.get('text','').strip()
+    if not 1 <= len(text) <= 3000:
+        raise ValueError('Enter a script of 1–3000 characters.')
+    body = {'model':'heygen-voice-1','voice_id':ident,'text':text,'with_timestamps':False,
+            'output_format':{'encoding':'mp3','sample_rate_hertz':44100,'bitrate_bps':128000}}
+    req = Request(HEY+'models/audio/tts/stream',json.dumps(body).encode(),
+                  {**headers,'Content-Type':'application/json'})
+    with urlopen(req,timeout=120) as response:
+        audio = response.read(MAX+1)
+        if not audio or len(audio)>MAX or response.headers.get_content_type() not in ('audio/mpeg','audio/mp3','application/octet-stream'):
+            raise ValueError('No usable narration returned. Check the voice and script.')
+        return audio
+
+
 def convert(raw):
     with tempfile.TemporaryDirectory() as folder:
         src, out = Path(folder)/'recording', Path(folder)/'ready.mp4'
@@ -132,6 +195,13 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= MAX:
                 raise ValueError('Request must be under 100 MB.')
             raw = self.rfile.read(length)
+            if self.path == '/extract':
+                return self.send(extract(raw),'audio/wav')
+            if self.path == '/voice':
+                result = voice(json.loads(raw))
+                if isinstance(result,bytes):
+                    return self.send(result,'audio/mpeg')
+                return self.send(result)
             if self.path == '/mp4':
                 return self.send(convert(raw),'video/mp4')
             if self.path not in ('/scripts','/avatar'):

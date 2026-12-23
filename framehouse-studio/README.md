@@ -32,3 +32,15 @@ Use a trusted, private browser profile on a protected computer. This local tool 
 ## Verification
 
 Run `python3 test.py` for macOS JavaScriptCore tests with a simulated DOM. Run `python3 test_server.py` for provider mocks, origin rejection and real FFmpeg conversions with synthetic silent color frames. Requires FFmpeg with libvpx and libx264, plus ffprobe. Live provider, real browser capture and OS launch checks are separate manual tests.
+
+## Use an authorized voice for new scripts
+
+Start the helper from this directory. For local extraction you need FFmpeg, no API key. For voice cloning, speech and talking portraits, set HEYGEN_API_KEY in the same terminal before starting. The OpenAI key is optional and unrelated to this flow.
+
+1. In Media confirm rights and select a speaking video. Extract audio locally creates a mono WAV from the first audio track of an MP4, MOV or WebM (maximum 100 MiB and 180 seconds). It does not isolate speakers, remove music or remove noise. Listen to the track and use a clean, single-speaker sample of about a minute. Download it before replacing the voiceover if you need a copy.
+2. Only proceed with explicit authorization from the private adult speaker for cloning, new words, commercial usage and third-party processing. Add the release reference and a voice name. Confirm consent and choose Create voice from audio. This uploads the WAV or MP3 and voice name to HeyGen. Avoid sending personal details in the name. The reference stays local. Check voice status until ACTIVE. If the request times out check your provider account before retrying.
+3. Edit the four Script lines manually, replacing any demo text. Return to Media, confirm permission for the new script, review it and choose Generate narration. The script and saved voice ID are sent to HeyGen. The returned MP3 becomes the current voiceover. Listen and regenerate after any script changes. No separate AI writing request is required.
+4. For a photo montage, use Preview and Export. For facial animation, attach the approved portrait, confirm animation rights and request the separate talking video. Check video status for the result. Review pronunciation, accuracy and synchronization before delivery.
+5. One linked voice is stored per client in this browser. Unlinking or clearing browser data does not delete the remote clone or any provider assets. On withdrawal of permission stop use, remove provider copies, clear local media and unlink the voice. Recordkeeping and verification of permission remain the operator's responsibility. Provider access and charges depend on your account.
+
+Provider contracts: https://developers.heygen.com/docs/voices/heygen-voice-instant-clone and https://developers.heygen.com/docs/reference/stream-speech

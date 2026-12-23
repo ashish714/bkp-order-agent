@@ -34,7 +34,7 @@ button:disabled{opacity:.5;cursor:wait}summary{cursor:pointer;font-weight:600}de
 <small>Local templates use English. AI sends the business brief to OpenAI and saves the batch in Schedule. API charges may apply.</small>
 </div>
 <div class=panel hidden>
-<h2>Shape your story</h2><p>Each scene gets equal time. Read these lines aloud for your voiceover. Shorten long lines before recording.</p>
+<h2>Shape your story</h2><p>Each scene gets equal time. Record these lines or generate narration in Media. Shorten long lines before recording.</p>
 <div id=lines></div><button id=next>Try another hook</button> <button id=sync>Update post from script</button>
 <label>Opening scene to preview<select id=scene><option value=0>Hook<option value=1>Offer<option value=2>Benefit<option value=3>Call to action</select></label>
 <label>Social post<textarea id=caption></textarea></label><button id=copy>Copy post</button> <button class=primary id=media>Add media →</button>
@@ -47,9 +47,22 @@ button:disabled{opacity:.5;cursor:wait}summary{cursor:pointer;font-weight:600}de
 <label>Optional scene photos in order (up to four)<input type=file id=gallery accept="image/*" multiple></label>
 <label>Voiceover<input type=file id=voice accept="audio/*"></label>
 <label>Permission record or release reference<input id=release placeholder="Presenter, date and scope"></label>
+<label>Speaking video · MP4, MOV or WebM<input type=file id=clip accept="video/*"></label>
+<button id=extract>Extract audio locally</button>
+<p>Up to 100 MB and 3 minutes. The entire first audio track replaces the voiceover. Choose a quiet clip with one speaker.</p>
+<audio id=listen hidden controls style="max-width:100%"></audio> <a id=audioDownload hidden>Download audio</a>
+<hr><h2>New script in a saved voice</h2>
+<p>For a consenting private adult, use about a minute of their clear speech. Create the voice once with HeyGen. Write your own words in Script, then generate narration. Charges may apply.</p>
+<label>Voice name<input id=speakerName maxlength=64 placeholder="Client narrator"></label>
+<label><input type=checkbox id=cloneConsent> The speaker explicitly approved voice cloning, provider processing and commercial use for this content.</label>
+<button id=clone>Create voice from audio</button> <button id=voiceStatus>Check voice status</button>
+<p id=voiceState style="overflow-wrap:anywhere"></p>
+<details><summary>Review current script</summary><p id=readback></p></details>
+<button class=primary id=speak>Generate narration</button> <button id=unlink>Unlink voice</button>
+<p>Unlinking removes the local reference only. Manage stored voices and samples in HeyGen.</p>
 <button id=remember>Save portrait &amp; voice</button> <button id=recall>Load saved media</button> <button id=forget>Forget saved media</button>
 <p><button id=clear>Clear session media</button></p><hr>
-<h2>Talking portrait</h2><p>Use a portrait and the exact recorded script. Sends both to HeyGen for a separate lip-synced video. Provider charges apply. Use only authorized private adult presenters.</p>
+<h2>Talking portrait</h2><p>Use a portrait and your attached recording or generated narration. Sends both to HeyGen for a separate lip-synced video. Provider charges apply. Use only authorized private adult presenters.</p>
 <label><input type=checkbox id=authorized> The presenter authorized this AI animation and provider upload.</label>
 <button id=animate class=primary>Request talking video</button>
 <div id=jobs></div>
@@ -76,7 +89,7 @@ const $=id=>document.getElementById(id), ids='brand field place aud offer fact c
 const demo=['Fern & Clay','Ceramics','Austin','First-time potters','Saturday pottery workshop','Shape a bowl by hand in a small group. All materials included.','Reserve a seat at fern.example','#effb94','Bookings'];
 let db=JSON.parse(localStorage.getItem('framehouse1')||'null')||[{name:demo[0],drafts:[]}],index=0,variant=0,pic=null,sound=null,busy=false;
 function message(t){$('notice').textContent=t}
-function tab(n){document.querySelectorAll('video').forEach(v=>v.pause());document.querySelectorAll('.panel').forEach((p,i)=>p.hidden=i!==n);document.querySelectorAll('nav button').forEach((b,i)=>b.classList.toggle('active',i===n));message('');if(n===3)list();if(n===4)library();if(n===2)jobs()}
+function tab(n){document.querySelectorAll('video').forEach(v=>v.pause());document.querySelectorAll('.panel').forEach((p,i)=>p.hidden=i!==n);document.querySelectorAll('nav button').forEach((b,i)=>b.classList.toggle('active',i===n));message('');if(n===3)list();if(n===4)library();if(n===2){jobs();showVoice()}}
 document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>tab(i))
 const lines=['Hook','Offer','Benefit','Call to action'].map(t=>{let l=document.createElement('label'),a=document.createElement('textarea');l.append(t,a);$('lines').append(l);return a})
 function script([name,industry,market,who,product,benefit,action,color,goal],v){
@@ -87,7 +100,8 @@ function write(){let a=script(values(),variant);lines.forEach((l,i)=>l.value=a[i
 function persist(){stats();try{localStorage.setItem('framehouse1',JSON.stringify(db))}catch{message('Browser storage unavailable. Draft is in memory only.')}}
 function menu(){$('brands').replaceChildren(...db.map((x,i)=>new Option(x.name,i)));$('brands').value=index}
 function snapshot(){return {...Object.fromEntries(fields.map(k=>[k,$(k).value])),text:lines.map(l=>l.value)}}
-function reset(){pic=sound=null;photos=[];$('gallery').value='';$('importVideo').value='';
+function reset(){
+$('clip').value=$('speakerName').value='';$('cloneConsent').checked=false;trackPreview(null);showVoice();pic=sound=null;photos=[];$('gallery').value='';$('importVideo').value='';
 document.querySelectorAll('video').forEach(v=>{v.pause();URL.revokeObjectURL(v.src);v.remove()})
 $('authorized').checked=false;$('scene').value='0';$('rights').checked=false;$('photo').value=$('voice').value=$('status').textContent='';$('result').hidden=true;draw(0)}
 function loadBrand(i,d=db[i].current){index=i;client();stats();variant=0;menu();fields.forEach(k=>$(k).value=d?.[k]??({format:'1280',duration:'20',language:'English',stage:'Draft',accent:'#effb94'}[k]||''));if(d)lines.forEach((l,j)=>l.value=d.text[j]);else{ids.forEach((k,j)=>$(k).value=i===0?demo[j]:j===7?'#effb94':j===8?'Awareness':'');if(!i)write();else lines.forEach(l=>l.value='')}reset();tab(0)}
@@ -129,10 +143,10 @@ $('gallery').onchange=async e=>{
   }catch{message('Could not read these photos. Try JPEG or PNG.')}
 }
 for(let k of ['photo','voice'])$(k).onchange=async e=>{
-let file=e.target.files[0];if(!file)return;$('authorized').checked=false;if(!$('rights').checked){e.target.value='';return message('Confirm permission before adding media.')}
+let file=e.target.files[0];if(!file)return;$('cloneConsent').checked=false;$('authorized').checked=false;if(!$('rights').checked){e.target.value='';return message('Confirm permission before adding media.')}
 try{if(k==='photo'){let img=await createImageBitmap(file);if(e.target.files[0]===file)pic=img}
-else{ac??=new AudioContext();let buf=await ac.decodeAudioData(await file.arrayBuffer());if(e.target.files[0]===file)sound=buf}
-draw(0);message('Media ready.')}catch{e.target.value='';if(k==='photo')pic=null;else sound=null;message('Could not read this file. Try JPEG or MP3.')}}
+else{ac??=new AudioContext();let buf=await ac.decodeAudioData(await file.arrayBuffer());if(e.target.files[0]===file){sound=buf;trackPreview(file)}}
+draw(0);message('Media ready.')}catch{e.target.value='';if(k==='photo')pic=null;else{sound=null;trackPreview(null)};message('Could not read this file. Try JPEG or MP3.')}}
 document.oninput=e=>{if(e.target.id==='brands'||e.target.type==='file'||busy)return;store();draw(+$('scene').value/4+.1)}
 async function run(exporting){
 if(busy)return;if(lines.some(l=>!l.value.trim()))return message('Write all four scenes first.')
@@ -169,7 +183,7 @@ async function api(path,body){
   if(!hosted)throw Error('Start the local helper with Start.command and use its browser tab.')
   let r=await fetch(path,{method:'POST',headers:{'X-Studio':'FRAMEHOUSE_SESSION'},body:body instanceof Blob?body:JSON.stringify(body)})
   if(!r.ok)throw Error((await r.json()).error||'Request failed')
-  return path==='/mp4'?r.blob():r.json()
+  return /^(audio|video)\//.test(r.headers.get('content-type')||'')?r.blob():r.json()
 }
 async function locked(task){
   if(busy)return
@@ -333,5 +347,74 @@ function library(){
   }
 }
 
+function trackPreview(file){
+  const player=$('listen'),link=$('audioDownload')
+  if(link.href)URL.revokeObjectURL(link.href)
+  player.pause();player.removeAttribute('src');link.removeAttribute('href')
+  player.hidden=link.hidden=!file
+  if(file){
+    link.href=URL.createObjectURL(file);link.download=file.name
+    player.src=link.href
+  }
+}
+async function useTrack(blob,name){
+  const dt=new DataTransfer()
+  dt.items.add(new File([blob],name,{type:blob.type}))
+  $('voice').files=dt.files
+  await $('voice').onchange({target:$('voice')})
+  if(!sound)throw Error('Audio could not be decoded. Check the file.')
+}
+$('extract').onclick=()=>locked(async()=>{
+  const f=$('clip').files[0]
+  if(!$('rights').checked||!f)throw Error('Confirm media rights and select a video first.')
+  if(f.size>100*1024*1024)throw Error('Choose a clip under 100 MB.')
+  message('Extracting locally…')
+  await useTrack(await api('/extract',f),'extracted.wav')
+  message('Audio attached. Listen for other voices or music before using it as a sample.')
+})
+function showVoice(){
+  const profile=client().speaker
+  $('voiceState').textContent=profile?[profile.name,profile.status,profile.id].join(' · '):'No saved voice for this client'
+  $('readback').textContent=lines.map(l=>l.value.trim()).join(' ')
+}
+function approval(){
+  permission()
+  if(!$('cloneConsent').checked)throw Error('Confirm voice cloning and commercial use permission.')
+  return {consent:true,release:$('release').value.trim()}
+}
+$('clone').onclick=()=>locked(async()=>{
+  let auth=approval(),sample=attached().audio,name=$('speakerName').value.trim()
+  if(client().speaker)throw Error('Unlink the previous profile before creating another.')
+  if(!sample||!name)throw Error('Enter a voice name and attach a WAV or MP3 sample.')
+  if(!hosted)throw Error('Start the local helper first.')
+  if(!confirm('Upload '+sample.name+' and the voice name to HeyGen to create a reusable voice clone? Provider charges may apply.'))return
+  message('Submitting voice…')
+  let result=await api('/voice',{...auth,action:'create',name,sample:await asData(sample)})
+  client().speaker={...result,name,release:auth.release}
+  $('cloneConsent').checked=false;store();showVoice();message('Saved. Check status in a few seconds.')
+})
+$('voiceStatus').onclick=()=>locked(async()=>{
+  let p=client().speaker
+  if(!p)throw Error('Create a voice first.')
+  const info=await api('/voice',{action:'status',id:p.id})
+  p.status=info.status;persist();showVoice();message(info.reason||info.status)
+})
+$('speak').onclick=()=>locked(async()=>{
+  let auth=approval(),p=client().speaker
+  if(!p||p.status!=='ACTIVE')throw Error('Check status and wait for ACTIVE.')
+  if(auth.release!==p.release)throw Error('The release reference must match the saved voice.')
+  let text=lines.map(l=>l.value.trim()).join(' ').trim()
+  if(!text||text.length>3000)throw Error('Enter your lines under Script (1–3000 characters).')
+  if(!confirm('Send this approved script to HeyGen using '+p.name+'? This uses credits and replaces the current voiceover.\n\n'+text))return
+  message('Generating narration…')
+  let blob=await api('/voice',{...auth,action:'speak',id:p.id,text})
+  await useTrack(blob,'narration.mp3')
+  message('New narration attached. Review it before exporting or requesting a talking portrait.')
+})
+$('unlink').onclick=()=>{
+  if(client().speaker&&confirm('Remove the local reference only? Delete the voice and uploaded sample separately in HeyGen.')){
+    delete client().speaker;persist();showVoice();$('cloneConsent').checked=false
+  }
+}
 loadBrand(0);persist()
 </script>
