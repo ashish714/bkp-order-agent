@@ -152,7 +152,22 @@ def voice(data):
         audio = response.read(MAX+1)
         if not audio or len(audio)>MAX or response.headers.get_content_type() not in ('audio/mpeg','audio/mp3','application/octet-stream'):
             raise ValueError('No usable narration returned. Check the voice and script.')
-        return audio
+        return fit_audio(audio,data['duration']) if 'duration' in data else audio
+
+
+def fit_audio(audio, target):
+    if target not in (15,20,30,45):
+        raise ValueError('Choose a supported target length.')
+    with tempfile.TemporaryDirectory() as folder:
+        src = Path(folder)/'new.mp3'
+        src.write_bytes(audio)
+        length = float(subprocess.check_output(['ffprobe','-v','error','-f','mp3',
+            '-show_entries','format=duration','-of','csv=p=0',str(src)]))
+        ratio = length/target
+        if not 0.72 <= ratio <= 1.35:
+            raise ValueError(f'Generated speech was {length:.1f}s. Adjust the script or select a closer target. No video submitted.')
+        return subprocess.check_output(['ffmpeg','-nostdin','-v','error','-f','mp3','-i',str(src),
+            '-af',f'atempo={ratio},apad','-t',str(target),'-c:a','libmp3lame','-f','mp3','-'])
 
 
 def convert(raw):
@@ -184,6 +199,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get('Host')!=HOST or self.path not in ('/','/Studio.html'):
             return self.send_error(404)
         html = (ROOT/'Studio.html').read_text().replace('FRAMEHOUSE_SESSION',TOKEN)
+        for provider in ('HEYGEN','OPENAI'):
+            marker = 'HEYGEN_CONFIGURED' if provider=='HEYGEN' else 'WRITER_CONFIGURED'
+            html = html.replace(marker,'yes' if os.getenv(provider+'_API_KEY') else 'no')
         self.send(html.encode(),'text/html; charset=utf-8')
 
     def do_POST(self):

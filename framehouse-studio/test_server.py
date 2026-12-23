@@ -88,6 +88,17 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual((body['text'],body['voice_id']),('A new script','v42'))
         self.assertNotIn('release',body)
 
+    def test_timing(self):
+        raw=subprocess.check_output(['ffmpeg','-v','error','-f','lavfi','-i','anullsrc=d=17',
+            '-c:a','libmp3lame','-f','mp3','-'])
+        for seconds in (15,20):
+            adjusted=server.fit_audio(raw,seconds)
+            pcm=subprocess.check_output(['ffmpeg','-v','error','-i','-','-ac','1','-ar','8000',
+                                        '-f','s16le','-'],input=adjusted)
+            self.assertAlmostEqual(len(pcm)/16000,seconds,delta=.15)
+        with self.assertRaises(ValueError):
+            server.fit_audio(raw,45)
+
     def test_mp4(self):
         for codec,fmt in [('libvpx','webm'),('libx264','mp4')]:
             command=['ffmpeg','-v','error','-f','lavfi','-i','color=green:size=320x240:duration=1','-c:v',codec]

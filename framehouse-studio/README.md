@@ -44,3 +44,9 @@ Start the helper from this directory. For local extraction you need FFmpeg, no A
 5. One linked voice is stored per client in this browser. Unlinking or clearing browser data does not delete the remote clone or any provider assets. On withdrawal of permission stop use, remove provider copies, clear local media and unlink the voice. Recordkeeping and verification of permission remain the operator's responsibility. Provider access and charges depend on your account.
 
 Provider contracts: https://developers.heygen.com/docs/voices/heygen-voice-instant-clone and https://developers.heygen.com/docs/reference/stream-speech
+
+## Description to talking video
+
+Use http://127.0.0.1:8765/#talk after starting the updated server. Pick the correct client and enter the business details. In Media, attach a JPEG or PNG portrait and set up an authorized saved voice as above. Reconfirm the permissions for the script. Choose a duration, describe the video, then click Draft from description. The optional OpenAI writer uses the description as a brief. The English template uses its sentences as spoken content. Edit the words and check the length estimate.
+
+Generate speech & talking video requests fresh narration, adjusts its tempo within limits and sends the new audio with the portrait for animation. A large mismatch stops the video step and asks you to change the script or duration. Speech requests may still cost credits. The app polls for about ten minutes, then offers a manual status check. Use the rendered player or provider link, not Slideshow preview. The latter plays the attached track with still photos. If video submission fails after narration succeeds, listen to the new track and use Animate attached track to avoid paying for speech again. Cloud outputs may vary slightly in duration.
