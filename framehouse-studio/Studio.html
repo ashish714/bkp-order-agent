@@ -14,6 +14,13 @@ button:disabled{opacity:.5;cursor:wait}summary{cursor:pointer;font-weight:600}de
 </style>
 <header><strong>◩ Framehouse</strong><select id=brands aria-label="Saved brands"></select><button id=add>＋ New client</button></header>
 <main><small>PRIVATE WORKSPACE &nbsp; / &nbsp; VIDEO PRODUCTION</small><h1>Agency studio</h1>
+<div class=card id=connection>
+<h2>Connect HeyGen</h2>
+<p id=keyStatus role=status>Check the current key or paste the full key below. Verification does not generate a video.</p>
+<div class=row><label>HeyGen API key<input id=sessionKey type=password autocomplete=off spellcheck=false placeholder="Leave blank to test the current key"></label>
+<button class=primary id=verifyKey>Verify &amp; load avatars</button></div>
+<small>Verified keys stay in server memory until shutdown. No key is saved to the project or browser storage.</small>
+</div>
 <div id=stats></div>
 <nav><button class=active>01 &nbsp; Client</button><button>02 &nbsp; Script</button><button>03 &nbsp; Media uploads</button><button>04 &nbsp; Schedule</button><button>05 &nbsp; Deliveries</button></nav>
 <section><article>
@@ -175,7 +182,7 @@ let file=e.target.files[0];if(!file)return;$('cloneConsent').checked=false;$('au
 try{if(k==='photo'){let img=await createImageBitmap(file);if(e.target.files[0]===file)pic=img}
 else{ac??=new AudioContext();let buf=await ac.decodeAudioData(await file.arrayBuffer());if(e.target.files[0]===file){sound=buf;trackPreview(file)}}
 draw(0);message('Media ready.')}catch{e.target.value='';if(k==='photo')pic=null;else{sound=null;trackPreview(null)};message('Could not read this file. Try JPEG or MP3.')}}
-document.oninput=e=>{if(e.target.id==='brands'||e.target.type==='file'||busy)return;store();draw(+$('scene').value/4+.1)}
+document.oninput=e=>{if(e.target.id==='sessionKey')return;if(e.target.id==='brands'||e.target.type==='file'||busy)return;store();draw(+$('scene').value/4+.1)}
 async function run(exporting){
 if(busy)return;if(lines.some(l=>!l.value.trim()))return message('Write all four scenes first.')
 busy=true;message('');let rec,src,stream,parts=[],controls=document.querySelectorAll('input,select,button,textarea');controls.forEach(b=>b.disabled=true)
@@ -436,10 +443,34 @@ $('unlink').onclick=()=>{
     delete client().speaker;persist();showVoice();$('cloneConsent').checked=false
   }
 }
-const heyReady='HEYGEN_CONFIGURED'==='yes',writerReady='WRITER_CONFIGURED'==='yes'
+let heyReady='HEYGEN_CONFIGURED'==='yes',writerReady='WRITER_CONFIGURED'==='yes'
 $('setup').textContent=!hosted?'Run python3 server.py to enable generation.':
-  !heyReady?'HeyGen key missing. Set HEYGEN_API_KEY and restart the server to generate speech and facial animation.':
+  !heyReady?'Use Connect HeyGen at the top to verify your key.':
   'HeyGen key detected. '+(writerReady?'AI writing available.':'English template enabled. Set OPENAI_API_KEY for custom AI writing.')
+$('verifyKey').onclick=async()=>{
+  if(busy)return
+  let ok=false
+  await locked(async()=>{
+    const key=$('sessionKey').value.trim()
+    $('sessionKey').value=''
+    $('keyStatus').textContent='Checking your HeyGen account…'
+    try{
+      const result=await api('/verify-key',{key})
+      if(!result.verified)throw Error('Account verification was not confirmed.')
+      ok=heyReady=true
+      clearTimeout(polling);generation++;resetLooks();$('finished').replaceChildren()
+      $('authorized').checked=false;$('cloneConsent').checked=false
+      $('keyStatus').textContent='HeyGen account verified. Loading private avatars…'
+      $('setup').textContent='HeyGen account verified.'
+    }catch(e){$('keyStatus').textContent=e.message}
+  })
+  if(ok){
+    tab(2)
+    await loadLooks(false)
+    $('keyStatus').textContent='HeyGen account verified. '+(looks.length?looks.length+' look(s) loaded.':$('notice').textContent)
+    if(looks.length)$('look').focus()
+  }
+}
 let polling, generation=0
 function localCopy(data){
   const words=s=>s.trim().split(/\s+/).filter(Boolean)

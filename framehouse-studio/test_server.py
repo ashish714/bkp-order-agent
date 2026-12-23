@@ -110,6 +110,25 @@ class ProviderTests(unittest.TestCase):
         server.avatar(dict(data,voice_id='voice2'))
         self.assertEqual(call.call_args.args[2]['voice_id'],'voice2')
 
+    @patch.object(server,'SESSION_KEY',None)
+    @patch('server.request_json')
+    def test_verification(self,call):
+        with self.assertRaises(ValueError):
+            server.verify_key({'key':'••••1234'})
+        call.assert_not_called()
+        call.return_value={'data':{'name':'private'}}
+        self.assertEqual(server.verify_key({'key':'  example-token\n'}),{'verified':True})
+        call.assert_called_once_with(server.HEY+'users/me',{'X-Api-Key':'example-token'})
+        self.assertEqual(server.current_key(),'example-token')
+        for code,phrase in [(401,'Authentication'),(402,'credits'),(403,'permissions')]:
+            err=server.HTTPError('https://api.heygen.com',code,'error',{},None)
+            call.side_effect=err
+            with self.assertRaises(server.HTTPError):
+                server.verify_key({'key':'rejected'})
+            self.assertIn(phrase,server.provider_error(err))
+            err.close()
+            self.assertEqual(server.current_key(),'example-token')
+
     def test_timing(self):
         raw=subprocess.check_output(['ffmpeg','-v','error','-f','lavfi','-i','anullsrc=d=17',
             '-c:a','libmp3lame','-f','mp3','-'])

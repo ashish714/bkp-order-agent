@@ -54,3 +54,7 @@ Generate speech & talking video requests fresh narration, adjusts its tempo with
 ## Existing HeyGen avatar
 
 With HEYGEN_API_KEY set, open http://127.0.0.1:8765/#heygen or use Media uploads → Use my HeyGen avatar. This reads private looks from the key's workspace. Select the client first, confirm rights, enter a local permission reference, then select a completed look under Presenter. Use the default voice or supply an authorized HeyGen voice ID. No portrait upload or separate voice training is needed. Enter the script directly or draft from a description. Confirm authorization and generate. This path sends the look ID, script, optional voice ID and format directly to HeyGen. The time target guides drafting only. Generation uses provider credits after confirmation. Check status retrieves the result. Client changes clear the selection.
+
+## Verify HeyGen without Terminal secrets
+
+Start the helper and open http://127.0.0.1:8765/ on your own Mac. In Connect HeyGen, leave the masked field blank to verify the current key, or paste a full replacement key. Verify & load avatars checks GET /v3/users/me before requesting private avatar looks. The replacement is held in server memory only after successful verification. Restarting resets the override. All tabs using this helper share its workspace. A 401 indicates authentication or workspace access trouble. A 402 means check billing or plan access. Verification does not submit a video.

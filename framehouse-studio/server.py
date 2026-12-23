@@ -28,6 +28,43 @@ def request_json(url, headers, body=None):
         return json.load(response)
 
 
+SESSION_KEY = None
+
+
+def current_key():
+    return SESSION_KEY or os.getenv('HEYGEN_API_KEY','').strip()
+
+
+def verify_key(data):
+    global SESSION_KEY
+    candidate = data.get('key','').strip() or current_key()
+    if not candidate:
+        raise ValueError('Paste your full HeyGen key in the masked field.')
+    if (not candidate.isascii() or not candidate.isprintable() or
+            any(c in candidate for c in (' ', '*', '"', "'", '=', '$(')) or
+            len(candidate) > 2048):
+        raise ValueError('Paste the full key only, without quotes, commands or masked characters.')
+    request_json(HEY+'users/me', {'X-Api-Key': candidate})
+    SESSION_KEY = candidate
+    return {'verified':True}
+
+
+def provider_error(error):
+    try:
+        code = json.loads(error.read(8192)).get('error',{}).get('code')
+    except Exception:
+        code = None
+    if error.code == 401:
+        if code == 'api_key_owner_workspace_access_revoked':
+            return '401 · Workspace access is inactive. Check the key owner and workspace.'
+        return '401 · Authentication failed. Check the full key and workspace access. Adding credits will not fix this.'
+    if error.code == 402:
+        return '402 · Check provider credits, spending limits and plan access.'
+    if error.code == 403:
+        return '403 · Check the API key permissions for this operation.'
+    return f'Provider returned HTTP {error.code}. Check the requested operation and inputs.'
+
+
 def writer(data):
     key = os.getenv('OPENAI_API_KEY')
     if not key:
@@ -73,7 +110,7 @@ def upload(headers, media, kind):
 
 
 def avatar(data):
-    key = os.getenv('HEYGEN_API_KEY')
+    key = current_key()
     if not key:
         raise ValueError('Set HEYGEN_API_KEY before launching the helper.')
     headers = {'X-Api-Key': key}
@@ -132,7 +169,7 @@ def extract(raw):
 
 
 def voice(data):
-    key = os.getenv('HEYGEN_API_KEY')
+    key = current_key()
     if not key:
         raise ValueError('Set HEYGEN_API_KEY and restart the helper.')
     headers = {'X-Api-Key':key}
@@ -220,7 +257,8 @@ class Handler(BaseHTTPRequestHandler):
         html = (ROOT/'Studio.html').read_text().replace('FRAMEHOUSE_SESSION',TOKEN)
         for provider in ('HEYGEN','OPENAI'):
             marker = 'HEYGEN_CONFIGURED' if provider=='HEYGEN' else 'WRITER_CONFIGURED'
-            html = html.replace(marker,'yes' if os.getenv(provider+'_API_KEY') else 'no')
+            configured = current_key() if provider=='HEYGEN' else os.getenv('OPENAI_API_KEY')
+            html = html.replace(marker,'yes' if configured else 'no')
         self.send(html.encode(),'text/html; charset=utf-8')
 
     def do_POST(self):
@@ -231,6 +269,10 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get('Content-Length',0))
             if not 0 < length <= MAX:
                 raise ValueError('Request must be under 100 MB.')
+            if self.path == '/verify-key':
+                if length > 4096:
+                    raise ValueError('Paste only the API key.')
+                return self.send(verify_key(json.loads(self.rfile.read(length))))
             raw = self.rfile.read(length)
             if self.path == '/extract':
                 return self.send(extract(raw),'audio/wav')
@@ -245,7 +287,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_error(404)
             self.send((writer if self.path=='/scripts' else avatar)(json.loads(raw)))
         except HTTPError as e:
-            self.send({'error':f'Provider returned HTTP {e.code}. Check key, credits and inputs.'},code=502)
+            self.send({'error':provider_error(e)},code=502)
         except ValueError as e:
             self.send({'error':str(e)[:180]},code=400)
         except Exception:
